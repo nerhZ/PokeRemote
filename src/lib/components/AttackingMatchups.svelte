@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getAttackingMatchups, MATCHUP_COLORS } from "$lib/pokemon-types";
+  import { getAttackingMatchups, MATCHUP_COLORS } from "#lib/pokemon-types.js";
   import MatchupRow from "./MatchupRow.svelte";
 
   let { type }: { type: string } = $props();

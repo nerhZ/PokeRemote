@@ -13,6 +13,11 @@ export const styles = stylex.create({
     gap: "0.25rem",
     borderWidth: 0,
   },
+  triggerContent: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.35rem",
+  },
   caret: {
     fontSize: "9px",
     opacity: 0.7,
@@ -38,6 +43,8 @@ export const styles = stylex.create({
     right: 0,
   },
   menuItem: {
-    display: "block",
+    display: "flex",
+    alignItems: "center",
+    gap: "0.45rem",
   },
 });

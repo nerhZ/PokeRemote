@@ -12,9 +12,9 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { HostSx, PopupSx } from "$lib/styles/stylex-types";
+  import type { HostSx, PopupSx } from "#lib/styles/stylex-types.js";
   import * as stylex from "@stylexjs/stylex";
-  import { onDismiss, popupPosition } from "$lib/popup";
+  import { onDismiss, popupPosition } from "#lib/popup.js";
   import { dynamic } from "../styles/dynamic.stylex";
   import { styles } from "./Tooltip.styles";
 

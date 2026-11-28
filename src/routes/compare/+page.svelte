@@ -1,28 +1,32 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { getAutocompleteList } from "$lib/api";
-  import { pageUrlSync, selectPokemonSlot } from "$lib/url-state";
+  import { getAutocompleteList } from "#lib/api.js";
+  import { pageUrlSync, selectPokemonSlot } from "#lib/url-state.js";
   import {
     TYPE_COLORS,
+    TYPE_CHART,
     STAT_LABELS,
     formatName,
     formatId,
+    multiplierLabel,
     typeColor,
     statTotal,
     type PokemonDetail,
-  } from "$lib/pokemon-types";
-  import PokemonSearch from "$lib/components/PokemonSearch.svelte";
-  import TypeBadge from "$lib/components/TypeBadge.svelte";
-  import RadarChart from "$lib/components/RadarChart.svelte";
-  import Pokeball from "$lib/components/Pokeball.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import PokemonImage from "$lib/components/PokemonImage.svelte";
-  import StatBar from "$lib/components/StatBar.svelte";
-  import ClearButton from "$lib/components/ClearButton.svelte";
+  } from "#lib/pokemon-types.js";
+  import PokemonSearch from "#lib/components/PokemonSearch.svelte";
+  import TypeBadge from "#lib/components/TypeBadge.svelte";
+  import TypeMatchup from "#lib/components/TypeMatchup.svelte";
+  import RadarChart from "#lib/components/RadarChart.svelte";
+  import Pokeball from "#lib/components/Pokeball.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import PokemonImage from "#lib/components/PokemonImage.svelte";
+  import StatBar from "#lib/components/StatBar.svelte";
+  import ClearButton from "#lib/components/ClearButton.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   import { onMount, untrack } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../lib/styles/dynamic.stylex";
   import { styles } from "./styles";
 
@@ -74,6 +78,29 @@
 
   function clearState() {
     sync.clear();
+  }
+
+  function swapPokemon() {
+    if (!pokemonA && !pokemonB) return;
+    const prevA = pokemonA;
+    const prevB = pokemonB;
+    pokemonA = prevB;
+    pokemonB = prevA;
+    searchA = prevB?.name ?? "";
+    searchB = prevA?.name ?? "";
+    syncUrl();
+  }
+
+  /** STAB type effectiveness of attacker's types against defender's types. */
+  function stabEffectiveness(att: PokemonDetail, def: PokemonDetail) {
+    return att.types.map((atkType) => {
+      let mult = 1;
+      for (const dt of def.types) {
+        const m = TYPE_CHART[atkType]?.[dt];
+        if (m !== undefined) mult *= m;
+      }
+      return { type: atkType, mult };
+    });
   }
 
   async function selectPokemonA(
@@ -128,7 +155,27 @@
           <code {...stylex.attrs(styles.accent)}>?b=</code>.
         </p>
       </div>
-      <ClearButton onclick={clearState} />
+      <div {...stylex.attrs(styles.heroActions)}>
+        <button
+          type="button"
+          onclick={swapPokemon}
+          disabled={!pokemonA && !pokemonB}
+          {...stylex.attrs(styles.actionBtn)}
+        >
+          <Icon name="swap" size="xs" />
+          <span>Swap</span>
+        </button>
+        {#if pokemonA && pokemonB}
+          <a
+            href={`${resolve("/damage-calc")}?att=${pokemonA.name}&def=${pokemonB.name}`}
+            {...stylex.attrs(styles.actionBtn)}
+          >
+            <Icon name="sword" size="xs" />
+            <span>Damage Calc</span>
+          </a>
+        {/if}
+        <ClearButton onclick={clearState} />
+      </div>
     </div>
   </div>
 
@@ -181,7 +228,7 @@
             )}
           >
             <a
-              href={resolve(`/pokemon/${p.name}`)}
+              href={resolve(`pokemon/${p.name}`)}
               {...stylex.attrs(styles.cardLink)}
             >
               <PokemonImage
@@ -300,6 +347,86 @@
             </div>
           {/each}
         </div>
+      </div>
+
+      {@const aVsB = stabEffectiveness(pokemonA, pokemonB)}
+      {@const bVsA = stabEffectiveness(pokemonB, pokemonA)}
+      <div {...stylex.attrs(shared.panel, styles.panelMt6, styles.panelMb6)}>
+        <h2 {...stylex.attrs(styles.sectionTitle)}>
+          Head-to-Head STAB Matchup
+        </h2>
+        <div {...stylex.attrs(styles.h2hGrid)}>
+          <div {...stylex.attrs(styles.h2hBox)}>
+            <div {...stylex.attrs(styles.h2hTitle)}>
+              {formatName(pokemonA.name)} attacking {formatName(pokemonB.name)}
+            </div>
+            <div {...stylex.attrs(styles.h2hRow)}>
+              {#each aVsB as item}
+                <TypeBadge type={item.type} size="xs" link={false} />
+                <span
+                  {...stylex.attrs(
+                    styles.h2hMult,
+                    item.mult >= 2
+                      ? styles.h2hSuper
+                      : item.mult < 1
+                        ? styles.h2hResist
+                        : styles.h2hNeutral,
+                  )}>{multiplierLabel(item.mult)}</span
+                >
+              {/each}
+            </div>
+          </div>
+          <div {...stylex.attrs(styles.h2hBox)}>
+            <div {...stylex.attrs(styles.h2hTitle)}>
+              {formatName(pokemonB.name)} attacking {formatName(pokemonA.name)}
+            </div>
+            <div {...stylex.attrs(styles.h2hRow)}>
+              {#each bVsA as item}
+                <TypeBadge type={item.type} size="xs" link={false} />
+                <span
+                  {...stylex.attrs(
+                    styles.h2hMult,
+                    item.mult >= 2
+                      ? styles.h2hSuper
+                      : item.mult < 1
+                        ? styles.h2hResist
+                        : styles.h2hNeutral,
+                  )}>{multiplierLabel(item.mult)}</span
+                >
+              {/each}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div {...stylex.attrs(styles.sideBySide)}>
+        {#each [pokemonA, pokemonB] as p}
+          <div {...stylex.attrs(shared.panel)}>
+            <h2 {...stylex.attrs(styles.subTitle)}>
+              {formatName(p.name)} — Abilities & Matchups
+            </h2>
+            <div {...stylex.attrs(styles.abilityList)}>
+              {#each p.abilities as ab}
+                <div {...stylex.attrs(styles.abilityItem)}>
+                  <a
+                    href={`${resolve("/abilities")}?q=${encodeURIComponent(ab.name)}`}
+                    {...stylex.attrs(styles.abilityLink)}
+                    >{formatName(ab.name)}</a
+                  >
+                  {#if ab.is_hidden}
+                    <span {...stylex.attrs(styles.hiddenTag)}>Hidden</span>
+                  {/if}
+                  {#if ab.description}
+                    <p {...stylex.attrs(styles.abilityDesc)}>
+                      {ab.description}
+                    </p>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+            <TypeMatchup effectiveness={p.type_effectiveness} />
+          </div>
+        {/each}
       </div>
     {/if}
   {/if}

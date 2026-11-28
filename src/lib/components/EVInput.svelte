@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { EV_STATS, evTotal, type EvSpread } from "$lib/storage";
-  import { clamp } from "$lib/utils";
+  import { EV_STATS, evTotal, type EvSpread } from "#lib/storage.js";
+  import { clamp } from "#lib/utils.js";
   import * as stylex from "@stylexjs/stylex";
   import { dynamic } from "../styles/dynamic.stylex";
   import { styles } from "./EVInput.styles";

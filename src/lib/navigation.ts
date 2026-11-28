@@ -1,8 +1,8 @@
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { resolve, base } from "$app/paths";
-import { getRandomPokemon } from "$lib/api";
-import { TOTAL_SPECIES } from "$lib/pokemon-types";
+import { resolve } from "$app/paths";
+import { getRandomPokemon } from "#lib/api.js";
+import { TOTAL_SPECIES } from "#lib/pokemon-types.js";
 
 const BACK_LABELS: Record<string, string> = {
   "/": "Pokédex",
@@ -24,15 +24,16 @@ function backLabel(url: string | null): string {
 }
 
 /** Fallback path when the random Pokémon API call fails. */
-function randomFallbackPath(): `/pokemon/${number}` {
-  return `/pokemon/${Math.floor(Math.random() * TOTAL_SPECIES) + 1}`;
+function randomFallbackPath(): `pokemon/${number}` {
+  return `pokemon/${Math.floor(Math.random() * TOTAL_SPECIES) + 1}`;
 }
 
 /** Back-navigation target and label resolved from the stored previous route. */
 export function backTarget(raw: string | null): { url: string; label: string } {
   if (!raw) return { url: resolve("/"), label: "Pokédex" };
+  const base = resolve("/");
   return {
-    url: base === "/" ? raw : base + raw,
+    url: base === "/" ? raw : base.slice(0, -1) + raw,
     label: backLabel(raw),
   };
 }
@@ -47,7 +48,7 @@ export function isActive(path: string): boolean {
 export async function gotoRandomPokemon() {
   try {
     const r = await getRandomPokemon();
-    goto(resolve(`/pokemon/${r.name}`));
+    goto(resolve(`pokemon/${r.name}`));
   } catch {
     goto(resolve(randomFallbackPath()));
   }

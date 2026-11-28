@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatName } from "$lib/pokemon-types";
+  import { formatName } from "#lib/pokemon-types.js";
   import * as stylex from "@stylexjs/stylex";
   import AttackingMatchups from "./AttackingMatchups.svelte";
   import TypeBadge from "./TypeBadge.svelte";

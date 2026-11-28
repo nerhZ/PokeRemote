@@ -1,7 +1,7 @@
 ﻿<script lang="ts">
   import { resolve } from "$app/paths";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import Tooltip from "./Tooltip.svelte";
   import TypeBadgeInner from "./TypeBadgeInner.svelte";
   import TypePopup from "./TypePopup.svelte";

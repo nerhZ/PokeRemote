@@ -1,15 +1,51 @@
 <script lang="ts">
-  import { getItemsList, searchItems } from "$lib/api";
-  import { formatName, type ItemSummary } from "$lib/pokemon-types";
-  import Pokeball from "$lib/components/Pokeball.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import SearchInput from "$lib/components/SearchInput.svelte";
-  import Skeleton from "$lib/components/Skeleton.svelte";
-  import InfiniteScroll from "$lib/components/InfiniteScroll.svelte";
+  import { page } from "$app/state";
+  import { getItemsList, getItemsByCategories, searchItems } from "#lib/api.js";
+  import { formatName, type ItemSummary } from "#lib/pokemon-types.js";
+  import Pokeball from "#lib/components/Pokeball.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import SearchInput from "#lib/components/SearchInput.svelte";
+  import FilterChip from "#lib/components/FilterChip.svelte";
+  import Skeleton from "#lib/components/Skeleton.svelte";
+  import InfiniteScroll from "#lib/components/InfiniteScroll.svelte";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { styles } from "./styles";
+
+  const CATEGORIES: { id: string; label: string; slugs: string[] }[] = [
+    { id: "", label: "All items", slugs: [] },
+    {
+      id: "held",
+      label: "Held Items",
+      slugs: ["held-items", "choice", "type-enhancement", "species-specific"],
+    },
+    {
+      id: "balls",
+      label: "Poké Balls",
+      slugs: ["standard-balls", "special-balls", "apricorn-balls"],
+    },
+    {
+      id: "evolution",
+      label: "Evolution",
+      slugs: ["evolution"],
+    },
+    {
+      id: "berries",
+      label: "Berries",
+      slugs: ["medicine", "in-a-pinch", "type-protection", "picky-healing"],
+    },
+    {
+      id: "healing",
+      label: "Medicine & Vitamins",
+      slugs: ["healing", "status-cures", "revival", "vitamins"],
+    },
+    {
+      id: "machines",
+      label: "TMs / HMs",
+      slugs: ["all-machines"],
+    },
+  ];
 
   let items = $state<ItemSummary[]>([]);
   let loading = $state(true);
@@ -18,10 +54,23 @@
   let nextOffset = $state(0);
   let total = $state(0);
   let search = $state("");
+  let activeCategory = $state("");
+  let categoryItems = $state<ItemSummary[]>([]);
+  let categoryLoading = $state(false);
+  let categoryGen = 0;
   let searchResults = $state<ItemSummary[]>([]);
   let searchLoading = $state(false);
   let searchGen = 0;
   let stalled = $state(false);
+
+  let lastQ = "";
+  $effect(() => {
+    const q = page.url.searchParams.get("q") ?? "";
+    if (q !== lastQ) {
+      lastQ = q;
+      if (q) search = q;
+    }
+  });
 
   async function load(append = false) {
     const data = await getItemsList({
@@ -40,7 +89,6 @@
     try {
       await load(true);
     } catch {
-      // Keep the already-loaded grid; offer an inline retry below.
       stalled = true;
     } finally {
       loadingMore = false;
@@ -63,6 +111,29 @@
     }
   }
 
+  async function selectCategory(id: string) {
+    activeCategory = activeCategory === id ? "" : id;
+    if (!activeCategory) {
+      categoryItems = [];
+      categoryLoading = false;
+      return;
+    }
+    const cat = CATEGORIES.find((c) => c.id === activeCategory);
+    if (!cat || cat.slugs.length === 0) return;
+    const gen = ++categoryGen;
+    categoryLoading = true;
+    try {
+      const list = await getItemsByCategories(cat.slugs);
+      if (gen === categoryGen) {
+        categoryItems = list;
+      }
+    } catch {
+      if (gen === categoryGen) categoryItems = [];
+    } finally {
+      if (gen === categoryGen) categoryLoading = false;
+    }
+  }
+
   $effect(() => {
     const q = search.trim().toLowerCase();
     if (!q) {
@@ -70,9 +141,12 @@
       searchLoading = false;
       return;
     }
+    if (activeCategory) {
+      // Filter the already-loaded category locally when a category is active.
+      searchLoading = false;
+      return;
+    }
     const gen = ++searchGen;
-    // Debounce: each keystroke would otherwise trigger a network search
-    // (name-list fetch + up to 30 item detail fetches).
     const timer = setTimeout(async () => {
       searchLoading = true;
       try {
@@ -91,7 +165,19 @@
     return () => clearTimeout(timer);
   });
 
-  let filtered = $derived(search ? searchResults : items);
+  let filtered = $derived.by(() => {
+    const q = search.trim().toLowerCase();
+    if (activeCategory) {
+      return q
+        ? categoryItems.filter(
+            (i) =>
+              i.name.includes(q) ||
+              formatName(i.name).toLowerCase().includes(q),
+          )
+        : categoryItems;
+    }
+    return q ? searchResults : items;
+  });
 </script>
 
 <div {...stylex.attrs(shared.toolShell)}>
@@ -104,31 +190,43 @@
     </p>
   </div>
 
-  <div {...stylex.attrs(styles.searchWrap)}>
-    <SearchInput bind:value={search} placeholder="Search all items..." />
+  <div {...stylex.attrs(styles.filterSection)}>
+    <div {...stylex.attrs(styles.searchWrap)}>
+      <SearchInput bind:value={search} placeholder="Search all items..." />
+    </div>
+    <div {...stylex.attrs(styles.chipRow)}>
+      {#each CATEGORIES as cat}
+        <FilterChip
+          label={cat.label}
+          active={activeCategory === cat.id}
+          variant={cat.id === "" ? "inverted" : "accent"}
+          onclick={() => selectCategory(cat.id)}
+        />
+      {/each}
+    </div>
   </div>
 
-  {#if loading}
+  {#if (loading && !activeCategory) || categoryLoading}
     <Skeleton rows={12} />
-  {:else if error && items.length === 0}
+  {:else if error && items.length === 0 && !activeCategory}
     <EmptyState
       title="Failed to load items"
       subtitle={error}
       actionLabel="Try again"
       onaction={retryInitial}
     />
-  {:else if search && searchLoading}
+  {:else if search && !activeCategory && searchLoading}
     <div {...stylex.attrs(styles.loadingWrap)}>
       <Pokeball spinning sx={styles.pokeball} />
     </div>
   {:else if filtered.length === 0}
     <EmptyState
       title="No items match"
-      subtitle="Try a different search term."
+      subtitle="Try a different search term or category."
     />
   {:else}
     <div {...stylex.attrs(styles.grid)}>
-      {#each filtered as item}
+      {#each filtered as item (item.id)}
         <div {...stylex.attrs(shared.panel, styles.card)}>
           {#if item.sprite}
             <img
@@ -152,11 +250,11 @@
           </div>
         </div>
       {/each}
-      {#if !search && loadingMore}
+      {#if !search && !activeCategory && loadingMore}
         <Skeleton rows={6} tiles sx={styles.skeletonTile} />
       {/if}
     </div>
-    {#if !search}
+    {#if !search && !activeCategory}
       {#if stalled}
         <div {...stylex.attrs(styles.retryWrap)}>
           <button onclick={loadMore} {...stylex.attrs(styles.retryButton)}

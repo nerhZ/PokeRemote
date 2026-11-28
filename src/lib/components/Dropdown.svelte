@@ -1,8 +1,8 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
-  import type { ButtonSx, PopupSx } from "$lib/styles/stylex-types";
-  import { formatName } from "$lib/pokemon-types";
-  import { onDismiss } from "$lib/popup";
+  import type { ButtonSx, PopupSx } from "#lib/styles/stylex-types.js";
+  import { formatName } from "#lib/pokemon-types.js";
+  import { onDismiss } from "#lib/popup.js";
   import type { Snippet } from "svelte";
   import TypeBadge from "./TypeBadge.svelte";
   import { styles } from "./Dropdown.styles";

@@ -254,6 +254,7 @@ export interface PokemonDetail {
   base_experience: number;
   moves_count: number;
   cries: string | null;
+  cries_legacy?: string | null;
   flavor_text: string | null;
   genus: string | null;
   is_legendary: boolean;
@@ -334,26 +335,154 @@ export interface PokemonMoves {
   tutor: MoveInfo[];
 }
 
-export interface RankingEntry {
+export type RankingStatKey =
+  | "hp"
+  | "attack"
+  | "defense"
+  | "special_attack"
+  | "special_defense"
+  | "speed"
+  | "total"
+  | "base_experience"
+  | "height"
+  | "weight"
+  | "moves_count";
+
+export interface RankingPokemon {
   name: string;
   id: number;
-  image: string;
-  value: number;
-  types?: string[];
+  types: string[];
+  stats: Record<RankingStatKey, number>;
 }
 
-export interface StatRankings {
-  hp: RankingEntry[];
-  attack: RankingEntry[];
-  defense: RankingEntry[];
-  special_attack: RankingEntry[];
-  special_defense: RankingEntry[];
-  speed: RankingEntry[];
-  total: RankingEntry[];
-  base_experience: RankingEntry[];
-  height: RankingEntry[];
-  weight: RankingEntry[];
-  moves_count: RankingEntry[];
+/** Species IDs for Legendary and Mythical Pokémon (Gen I–IX) for instant filtering. */
+export const LEGENDARY_IDS = new Set<number>([
+  144, 145, 146, 150, 243, 244, 245, 249, 250, 377, 378, 379, 380, 381, 382,
+  383, 384, 480, 481, 482, 483, 484, 485, 486, 487, 488, 638, 639, 640, 641,
+  642, 643, 644, 645, 646, 716, 717, 718, 772, 773, 785, 786, 787, 788, 789,
+  790, 791, 792, 800, 888, 889, 890, 891, 892, 894, 895, 896, 897, 898, 905,
+  1001, 1002, 1003, 1004, 1007, 1008, 1014, 1015, 1016, 1017, 1024,
+]);
+
+export const MYTHICAL_IDS = new Set<number>([
+  151, 251, 385, 386, 489, 490, 491, 492, 493, 494, 647, 648, 649, 719, 720,
+  721, 801, 802, 807, 808, 809, 893, 1025,
+]);
+
+/** Common competitive held items shared across Team Builder and Damage Calculator. */
+export const COMMON_BATTLE_ITEMS: {
+  value: string;
+  label: string;
+  meta: string;
+}[] = [
+  { value: "leftovers", label: "Leftovers", meta: "Heals 1/16 HP each turn" },
+  { value: "life-orb", label: "Life Orb", meta: "1.3× damage, 10% recoil" },
+  { value: "choice-band", label: "Choice Band", meta: "1.5× Atk, locks move" },
+  {
+    value: "choice-specs",
+    label: "Choice Specs",
+    meta: "1.5× SpA, locks move",
+  },
+  {
+    value: "choice-scarf",
+    label: "Choice Scarf",
+    meta: "1.5× Spe, locks move",
+  },
+  {
+    value: "focus-sash",
+    label: "Focus Sash",
+    meta: "Survives OHKO at full HP",
+  },
+  {
+    value: "heavy-duty-boots",
+    label: "Heavy-Duty Boots",
+    meta: "Ignores entry hazards",
+  },
+  {
+    value: "assault-vest",
+    label: "Assault Vest",
+    meta: "1.5× SpD, no status moves",
+  },
+  { value: "eviolite", label: "Eviolite", meta: "1.5× Def & SpD (NFE)" },
+  {
+    value: "rocky-helmet",
+    label: "Rocky Helmet",
+    meta: "1/6 recoil on contact",
+  },
+  { value: "expert-belt", label: "Expert Belt", meta: "1.2× super-effective" },
+  {
+    value: "sitrus-berry",
+    label: "Sitrus Berry",
+    meta: "Heals 25% HP below 50%",
+  },
+  { value: "black-sludge", label: "Black Sludge", meta: "Heals Poison-types" },
+  {
+    value: "air-balloon",
+    label: "Air Balloon",
+    meta: "Ground immunity until hit",
+  },
+  {
+    value: "weakness-policy",
+    label: "Weakness Policy",
+    meta: "+2 Atk/SpA on SE hit",
+  },
+  {
+    value: "booster-energy",
+    label: "Booster Energy",
+    meta: "Activates Protosynthesis/Quark",
+  },
+  { value: "clear-amulet", label: "Clear Amulet", meta: "Prevents stat drops" },
+  {
+    value: "covert-cloak",
+    label: "Covert Cloak",
+    meta: "Blocks secondary effects",
+  },
+  {
+    value: "loaded-dice",
+    label: "Loaded Dice",
+    meta: "4–5 hits on multi-hit moves",
+  },
+  {
+    value: "mental-herb",
+    label: "Mental Herb",
+    meta: "Cures Taunt/Encore once",
+  },
+  {
+    value: "light-clay",
+    label: "Light Clay",
+    meta: "8-turn Reflect / Light Screen",
+  },
+  {
+    value: "flame-orb",
+    label: "Flame Orb",
+    meta: "Burns holder (Guts/Facade)",
+  },
+  { value: "toxic-orb", label: "Toxic Orb", meta: "Badly poisons holder" },
+  { value: "muscle-band", label: "Muscle Band", meta: "1.1× physical moves" },
+  { value: "wise-glasses", label: "Wise Glasses", meta: "1.1× special moves" },
+  {
+    value: "safety-goggles",
+    label: "Safety Goggles",
+    meta: "Blocks powder & weather",
+  },
+  {
+    value: "throat-spray",
+    label: "Throat Spray",
+    meta: "+1 SpA after sound move",
+  },
+  { value: "white-herb", label: "White Herb", meta: "Restores lowered stats" },
+  { value: "lum-berry", label: "Lum Berry", meta: "Cures any status once" },
+  {
+    value: "yache-berry",
+    label: "Yache Berry",
+    meta: "Halves super-effective Ice",
+  },
+];
+
+/** Battle stat stage multiplier (-6 to +6). */
+export function statStageMultiplier(stage: number): number {
+  const s = Math.max(-6, Math.min(6, Math.trunc(stage)));
+  return s >= 0 ? (2 + s) / 2 : 2 / (2 - s);
 }
 
 export interface ItemSummary {

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { isActive } from "$lib/navigation";
-  import { onDismiss, popupAlign } from "$lib/popup";
+  import { isActive } from "#lib/navigation.js";
+  import { onDismiss, popupAlign } from "#lib/popup.js";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
+  import Icon, { type IconName } from "./Icon.svelte";
   import { styles } from "./NavMenu.styles";
 
   let {
@@ -11,8 +12,8 @@
     items,
   }: {
     label: string;
-    icon: string;
-    items: readonly { href: string; label: string; icon: string }[];
+    icon: IconName;
+    items: readonly { href: string; label: string; icon: IconName }[];
   } = $props();
 
   let open = $state(false);
@@ -47,7 +48,10 @@
       styles.trigger,
     )}
   >
-    <span>{icon} {label}</span>
+    <span {...stylex.attrs(styles.triggerContent)}>
+      <Icon name={icon} size="xs" />
+      <span>{label}</span>
+    </span>
     <span {...stylex.attrs(styles.caret)}>{open ? "▴" : "▾"}</span>
   </button>
   {#if open}
@@ -67,8 +71,11 @@
             shared.navLink,
             styles.menuItem,
             isActive(item.href) && shared.navLinkActive,
-          )}>{item.icon} {item.label}</a
+          )}
         >
+          <Icon name={item.icon} size="xs" />
+          <span>{item.label}</span>
+        </a>
       {/each}
     </div>
   {/if}

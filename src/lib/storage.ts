@@ -1,8 +1,8 @@
-import { browser } from "$app/environment";
+import { browser } from "$app/env";
 import * as stylex from "@stylexjs/stylex";
-import { STAT_DEFS } from "$lib/pokemon-types";
-import { clamp } from "$lib/utils";
-import { lightTheme } from "$lib/styles/themes";
+import { STAT_DEFS } from "#lib/pokemon-types.js";
+import { clamp } from "#lib/utils.js";
+import { lightTheme } from "#lib/styles/themes.js";
 
 const FAV_KEY = "pokeremote:favorites";
 const RECENT_KEY = "pokeremote:recent";
@@ -65,6 +65,11 @@ export function pushRecent(entry: RecentEntry): RecentEntry[] {
   const next = [entry, ...list].slice(0, 12);
   write(RECENT_KEY, next);
   return next;
+}
+
+export function clearRecent(): RecentEntry[] {
+  write(RECENT_KEY, []);
+  return [];
 }
 
 export function getTheme(): ThemeMode {
@@ -169,7 +174,7 @@ export function setEvValue(
   return { ...evs, [key]: Math.max(0, finalValue) };
 }
 
-export function getSavedTeams(): {
+export type SavedTeam = {
   name: string;
   ids: number[];
   names: string[];
@@ -177,7 +182,10 @@ export function getSavedTeams(): {
   ability: string[];
   nature: string[];
   evs: EvSpread[];
-}[] {
+  item: string[];
+};
+
+export function getSavedTeams(): SavedTeam[] {
   return read(TEAM_KEY, []).map((t: any) => ({
     name: t.name,
     ids: t.ids ?? [],
@@ -189,6 +197,7 @@ export function getSavedTeams(): {
       t.evs ??
       t.ids?.map(() => ({ hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 })) ??
       [],
+    item: t.item ?? t.ids?.map(() => "") ?? [],
   }));
 }
 
@@ -199,6 +208,7 @@ export function saveTeam(
   ability: string[] = [],
   nature: string[] = [],
   evs: EvSpread[] = [],
+  item: string[] = [],
 ) {
   const teams = getSavedTeams().filter((t) => t.name !== name);
   teams.unshift({
@@ -209,8 +219,15 @@ export function saveTeam(
     ability,
     nature,
     evs,
+    item,
   });
   write(TEAM_KEY, teams.slice(0, 12));
+  return teams;
+}
+
+export function deleteSavedTeam(name: string): SavedTeam[] {
+  const teams = getSavedTeams().filter((t) => t.name !== name);
+  write(TEAM_KEY, teams);
   return teams;
 }
 
@@ -226,4 +243,95 @@ export function getQuizStats(): QuizStats {
 
 export function saveQuizStats(stats: QuizStats) {
   write(QUIZ_KEY, stats);
+}
+
+const DAILY_QUIZ_KEY = "pokeremote:daily-quiz";
+
+export type DailyQuizState = {
+  date: string;
+  results: ("correct" | "wrong")[];
+  index: number;
+  completed: boolean;
+};
+
+export function getDailyQuizState(date: string): DailyQuizState {
+  const saved = read<DailyQuizState | null>(DAILY_QUIZ_KEY, null);
+  if (saved && saved.date === date) return saved;
+  return { date, results: [], index: 0, completed: false };
+}
+
+export function saveDailyQuizState(state: DailyQuizState) {
+  write(DAILY_QUIZ_KEY, state);
+}
+
+/** Export user-created data (favorites, saved teams, quiz stats, preferences) as JSON. */
+export function exportUserData(): string {
+  return JSON.stringify(
+    {
+      app: "PokeRemote",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      favorites: getFavorites(),
+      teams: getSavedTeams(),
+      quiz: getQuizStats(),
+      theme: getTheme(),
+      sprites: getSpritesEnabled(),
+    },
+    null,
+    2,
+  );
+}
+
+/** Restore user-created data from an exported JSON backup. */
+export function importUserData(raw: string): {
+  ok: boolean;
+  error?: string;
+  summary?: string;
+} {
+  try {
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== "object") {
+      return { ok: false, error: "Invalid JSON backup file." };
+    }
+    let favCount = 0;
+    let teamCount = 0;
+    if (Array.isArray(data.favorites)) {
+      const valid = data.favorites
+        .filter(
+          (f: any) =>
+            f && typeof f.id === "number" && typeof f.name === "string",
+        )
+        .slice(0, 48);
+      write(FAV_KEY, valid);
+      favCount = valid.length;
+    }
+    if (Array.isArray(data.teams)) {
+      const valid = data.teams
+        .filter(
+          (t: any) => t && typeof t.name === "string" && Array.isArray(t.names),
+        )
+        .slice(0, 12);
+      write(TEAM_KEY, valid);
+      teamCount = valid.length;
+    }
+    if (data.quiz && typeof data.quiz.rounds === "number") {
+      saveQuizStats({
+        best: Number(data.quiz.best) || 0,
+        correct: Number(data.quiz.correct) || 0,
+        rounds: Number(data.quiz.rounds) || 0,
+      });
+    }
+    if (data.theme === "light" || data.theme === "dark") {
+      setTheme(data.theme);
+    }
+    if (typeof data.sprites === "boolean") {
+      setSpritesEnabled(data.sprites);
+    }
+    return {
+      ok: true,
+      summary: `Restored ${favCount} favorites and ${teamCount} teams.`,
+    };
+  } catch {
+    return { ok: false, error: "Could not parse backup JSON." };
+  }
 }

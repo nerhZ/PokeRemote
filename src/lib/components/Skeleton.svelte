@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
-  import type { BoxSx } from "$lib/styles/stylex-types";
+  import type { BoxSx } from "#lib/styles/stylex-types.js";
   import { styles } from "./Skeleton.styles";
 
   const BP = { sm: 640, lg: 1024 };

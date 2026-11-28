@@ -3,9 +3,19 @@ import { motion } from "../../lib/styles/motion.stylex";
 import { tokens } from "../../lib/styles/tokens.stylex";
 
 export const styles = stylex.create({
-  searchWrap: {
+  filterSection: {
     marginBottom: "1.5rem",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.75rem",
+  },
+  searchWrap: {
     maxWidth: "28rem",
+  },
+  chipRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "0.375rem",
   },
   loadingWrap: {
     display: "flex",

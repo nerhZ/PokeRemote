@@ -1,5 +1,5 @@
-import { animatedSpriteUrl, spriteUrl } from "$lib/pokemon-types";
-import { getSpritesEnabled, setSpritesEnabled } from "$lib/storage";
+import { animatedSpriteUrl, spriteUrl } from "#lib/pokemon-types.js";
+import { getSpritesEnabled, setSpritesEnabled } from "#lib/storage.js";
 
 /** Global thumbnail mode: show animated (or classic) pixel sprites instead of artwork. */
 class SpriteMode {

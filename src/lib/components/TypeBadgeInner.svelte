@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { TYPE_COLORS } from "$lib/pokemon-types";
-  import { contrastText } from "$lib/utils";
+  import { TYPE_COLORS } from "#lib/pokemon-types.js";
+  import { contrastText } from "#lib/utils.js";
   import * as stylex from "@stylexjs/stylex";
   import { dynamic } from "../styles/dynamic.stylex";
   import { sizes, styles, type BadgeSize } from "./TypeBadgeInner.styles";

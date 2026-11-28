@@ -1,24 +1,25 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import {
     getAllAbilities,
     getAbilityPokemon,
     type AbilityEntry,
-  } from "$lib/api";
+  } from "#lib/api.js";
   import {
     formatName,
     generationLabel,
     generationShortLabel,
     GEN_COLORS,
-  } from "$lib/pokemon-types";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import SearchInput from "$lib/components/SearchInput.svelte";
-  import FilterChip from "$lib/components/FilterChip.svelte";
-  import Skeleton from "$lib/components/Skeleton.svelte";
-  import LearnerList from "$lib/components/LearnerList.svelte";
+  } from "#lib/pokemon-types.js";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import SearchInput from "#lib/components/SearchInput.svelte";
+  import FilterChip from "#lib/components/FilterChip.svelte";
+  import Skeleton from "#lib/components/Skeleton.svelte";
+  import LearnerList from "#lib/components/LearnerList.svelte";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../lib/styles/dynamic.stylex";
   import { styles } from "./styles";
 
@@ -27,6 +28,15 @@
   let error = $state<string | null>(null);
   let search = $state("");
   let genFilter = $state("");
+
+  let lastQ = "";
+  $effect(() => {
+    const q = page.url.searchParams.get("q") ?? "";
+    if (q !== lastQ) {
+      lastQ = q;
+      if (q) search = q;
+    }
+  });
 
   const GENS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
 

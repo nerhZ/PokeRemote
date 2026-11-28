@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
   import { navigating } from "$app/state";
-  import { pageLoading } from "$lib/loading-state.svelte";
+  import { pageLoading } from "#lib/loading-state.svelte.js";
   import { styles } from "./LoadingBar.styles";
 
   let visible = $state(false);

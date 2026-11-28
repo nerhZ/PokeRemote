@@ -3,7 +3,7 @@
     type PokemonDetail,
     formatName,
     STAT_LABELS,
-  } from "$lib/pokemon-types";
+  } from "#lib/pokemon-types.js";
   import * as stylex from "@stylexjs/stylex";
   import { dynamic } from "../styles/dynamic.stylex";
   import { styles } from "./RadarChart.styles";

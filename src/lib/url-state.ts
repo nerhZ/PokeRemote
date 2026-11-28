@@ -1,8 +1,8 @@
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { resolve } from "$app/paths";
-import { getPokemonDetail } from "$lib/api";
-import { formatName, type PokemonDetail } from "$lib/pokemon-types";
+import { getPokemonDetail } from "#lib/api.js";
+import { formatName, type PokemonDetail } from "#lib/pokemon-types.js";
 
 /** Shared query-param sync + clear behavior for tool pages. */
 export function pageUrlSync(
@@ -17,9 +17,8 @@ export function pageUrlSync(
     push(params: URLSearchParams) {
       const q = params.toString();
       goto(q ? `${base}?${q}` : base, {
-        replaceState: true,
-        keepFocus: true,
-        noScroll: true,
+        replace: true,
+        reset: false,
       });
     },
     /**
@@ -34,7 +33,7 @@ export function pageUrlSync(
     },
     clear() {
       clearPageState();
-      goto(base, { replaceState: true });
+      goto(base, { replace: true });
     },
     clearPageState,
   };

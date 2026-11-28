@@ -1,10 +1,20 @@
+import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import stylex from '@stylexjs/unplugin';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
 	plugins: [
-		sveltekit(),
+		sveltekit({
+			adapter: adapter({ fallback: '404.html' }),
+			paths: {
+				base:
+					process.env.NODE_ENV === 'production' || process.argv.includes('preview')
+						? (process.env.BASE_PATH as `/${string}` | undefined)
+						: ''
+			}
+		}),
+
 		{
 			...stylex.vite({
 				useCSSLayers: true,

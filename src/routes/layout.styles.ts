@@ -14,9 +14,51 @@ export const styles = stylex.create({
       '"Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif',
   },
   iconLink: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "0.35rem",
     borderWidth: 0,
     ":focus": {
       outlineStyle: "none",
+    },
+  },
+  navLinkInline: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.35rem",
+  },
+  cmdBtn: {
+    display: "inline-flex",
+    cursor: "pointer",
+    alignItems: "center",
+    gap: "0.35rem",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.border,
+    backgroundColor: tokens.surface,
+    color: tokens.muted,
+    borderRadius: "0.5rem",
+    paddingInline: "0.55rem",
+    paddingBlock: "0.3rem",
+    fontSize: "0.75rem",
+    fontWeight: 600,
+    ":hover": {
+      backgroundColor: tokens.surface2,
+      color: tokens.text,
+    },
+  },
+  footerAction: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "0.3rem",
+    cursor: "pointer",
+    borderWidth: 0,
+    color: tokens.accent,
+    fontWeight: 600,
+    marginLeft: "0.35rem",
+    ":hover": {
+      textDecorationLine: "underline",
     },
   },
   cursorPointer: {
@@ -155,6 +197,9 @@ export const styles = stylex.create({
     },
   },
   menuLabel: {
+    display: "flex",
+    alignItems: "center",
+    gap: "0.35rem",
     paddingInline: "0.75rem",
     paddingTop: "0.5rem",
     fontSize: "10px",
@@ -164,7 +209,9 @@ export const styles = stylex.create({
     color: tokens.muted,
   },
   menuLinkBlock: {
-    display: "block",
+    display: "flex",
+    alignItems: "center",
+    gap: "0.45rem",
   },
   menuLinkIndent: {
     paddingLeft: "1.5rem",

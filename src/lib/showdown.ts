@@ -2,8 +2,8 @@
 // Parses and formats the standard Showdown teambuilder text format
 // ("Name @ Item / Ability: / EVs: / Nature / - Move").
 
-import { NATURES } from "$lib/pokemon-types";
-import { EV_STATS } from "$lib/storage";
+import { NATURES } from "#lib/pokemon-types.js";
+import { EV_STATS } from "#lib/storage.js";
 
 export type ShowdownEvs = {
   hp?: number;
@@ -18,6 +18,7 @@ export interface ShowdownSet {
   /** Raw species token as written (e.g. "Alolan Raichu", "Ting-Lu"). */
   species: string;
   nickname?: string;
+  item: string;
   moves: string[];
   ability: string;
   nature: string;
@@ -150,6 +151,7 @@ function parseShowdownEvs(raw: string): ShowdownEvs {
 function parseShowdownHeader(line: string): ShowdownSet {
   const set: ShowdownSet = {
     species: "",
+    item: "",
     moves: [],
     ability: "",
     nature: "",
@@ -157,7 +159,10 @@ function parseShowdownHeader(line: string): ShowdownSet {
   };
   let rest = line;
   const atIdx = rest.indexOf(" @ ");
-  if (atIdx >= 0) rest = rest.slice(0, atIdx);
+  if (atIdx >= 0) {
+    set.item = slugify(rest.slice(atIdx + 3).trim());
+    rest = rest.slice(0, atIdx);
+  }
   rest = rest.replace(/\s*\(([MFG])\)\s*$/i, "");
   const parenMatch = rest.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
   if (parenMatch) {
@@ -215,13 +220,15 @@ export function parseShowdownTeam(text: string): ShowdownSet[] {
  */
 export function formatShowdownSet(opts: {
   name: string;
+  item?: string;
   moves: string[];
   ability: string;
   nature: string;
   evs: ShowdownEvs;
 }): string {
-  const { name, moves, ability, nature, evs } = opts;
-  const lines = [name];
+  const { name, item, moves, ability, nature, evs } = opts;
+  const header = item ? `${name} @ ${item}` : name;
+  const lines = [header];
   if (ability) lines.push(`Ability: ${ability}`);
   // EV_STATS follows STAT_DEFS order, which matches Showdown's EV line order.
   const evParts = EV_STATS.filter((s) => (evs[s.key] ?? 0) > 0).map(

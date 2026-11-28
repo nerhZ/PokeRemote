@@ -2,8 +2,13 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { getPokemonDetail, getPokemonMoves, getSpeciesIds } from "$lib/api";
   import {
+    getPokemonDetail,
+    getPokemonMoves,
+    getSpeciesIds,
+  } from "#lib/api.js";
+  import {
+    ALL_TYPES,
     TYPE_COLORS,
     REGIONAL_DEX_LABELS,
     formLabel,
@@ -11,31 +16,33 @@
     formatId,
     STAT_LABELS,
     statTotal,
+    statValue,
     type PokemonDetail,
     type PokemonMoves,
-  } from "$lib/pokemon-types";
+  } from "#lib/pokemon-types.js";
   import {
     pushRecent,
     toggleFavorite,
     isFavorite,
     getSavedTeams,
-  } from "$lib/storage";
-  import { backTarget } from "$lib/navigation";
-  import { pageLoading } from "$lib/loading-state.svelte";
-  import { flash } from "$lib/utils";
-  import TypeBadge from "$lib/components/TypeBadge.svelte";
-  import PokemonImage from "$lib/components/PokemonImage.svelte";
-  import MoveTooltip from "$lib/components/MoveTooltip.svelte";
-  import Pokeball from "$lib/components/Pokeball.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import RadarChart from "$lib/components/RadarChart.svelte";
-  import StatBars from "$lib/components/StatBars.svelte";
-  import TypeMatchup from "$lib/components/TypeMatchup.svelte";
-  import EvolutionChain from "$lib/components/EvolutionChain.svelte";
-  import TabBar from "$lib/components/TabBar.svelte";
-  import { untrack } from "svelte";
+  } from "#lib/storage.js";
+  import { backTarget } from "#lib/navigation.js";
+  import { pageLoading } from "#lib/loading-state.svelte.js";
+  import { flash } from "#lib/utils.js";
+  import TypeBadge from "#lib/components/TypeBadge.svelte";
+  import PokemonImage from "#lib/components/PokemonImage.svelte";
+  import MoveTooltip from "#lib/components/MoveTooltip.svelte";
+  import Pokeball from "#lib/components/Pokeball.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import RadarChart from "#lib/components/RadarChart.svelte";
+  import StatBars from "#lib/components/StatBars.svelte";
+  import TypeMatchup from "#lib/components/TypeMatchup.svelte";
+  import EvolutionChain from "#lib/components/EvolutionChain.svelte";
+  import TabBar from "#lib/components/TabBar.svelte";
+  import Icon from "#lib/components/Icon.svelte";
+  import { onMount, untrack } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../../lib/styles/dynamic.stylex";
   import { styles } from "./styles";
 
@@ -44,8 +51,15 @@
   let loading = $state(true);
   let error = $state<string | null>(null);
   let isShiny = $state(false);
+  let playingCry = $state<"latest" | "legacy" | null>(null);
+  let cryAudio: HTMLAudioElement | null = null;
   let movesLoading = $state(false);
   let activeMoveTab = $state("level_up");
+  let moveSearch = $state("");
+  let moveTypeFilter = $state("");
+  let moveClassFilter = $state("");
+  let moveSort = $state<"default" | "power" | "accuracy" | "name">("default");
+  let statMode = $state<"base" | "lv50" | "lv100">("base");
   let tab = $state<"overview" | "stats" | "matchups" | "moves" | "data">(
     "overview",
   );
@@ -81,10 +95,10 @@
     getSpeciesIds()
       .then((ids) => {
         speciesIds = ids;
-      })
-      // Prev/next are optional chrome; a failure (e.g. offline) must not
+      }) // Prev/next are optional chrome; a failure (e.g. offline) must not
       // surface as an unhandled rejection.
       .catch(() => {});
+
     getPokemonDetail(name)
       .then((p) => {
         if (id !== requestId) return;
@@ -147,6 +161,79 @@
   }
   let prevId = $derived(siblingSpeciesId(-1));
   let nextId = $derived(siblingSpeciesId(1));
+
+  function playCry(kind: "latest" | "legacy") {
+    const url = kind === "legacy" ? pokemon?.cries_legacy : pokemon?.cries;
+    if (!url) return;
+    if (cryAudio) {
+      cryAudio.pause();
+      cryAudio = null;
+    }
+    const a = new Audio(url);
+    a.volume = 0.4;
+    cryAudio = a;
+    playingCry = kind;
+    a.onended = () => {
+      if (cryAudio === a) playingCry = null;
+    };
+    a.onerror = () => {
+      if (cryAudio === a) playingCry = null;
+    };
+    a.play().catch(() => {
+      if (cryAudio === a) playingCry = null;
+    });
+  }
+
+  onMount(() => {
+    function onKey(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        (e.target as HTMLElement)?.isContentEditable
+      )
+        return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowLeft" && prevId != null) {
+        goto(resolve(`pokemon/${prevId}`));
+      } else if (e.key === "ArrowRight" && nextId != null) {
+        goto(resolve(`pokemon/${nextId}`));
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      cryAudio?.pause();
+    };
+  });
+
+  let filteredMoves = $derived.by(() => {
+    if (!moves) return [];
+    const raw = moves[activeMoveTab as keyof PokemonMoves] ?? [];
+    const q = moveSearch.trim().toLowerCase();
+    const list = raw.filter((m) => {
+      if (
+        q &&
+        !m.name.includes(q) &&
+        !formatName(m.name).toLowerCase().includes(q)
+      )
+        return false;
+      if (moveTypeFilter && m.type !== moveTypeFilter) return false;
+      if (moveClassFilter && m.damage_class !== moveClassFilter) return false;
+      return true;
+    });
+    if (moveSort === "power") {
+      return [...list].sort((a, b) => (b.power ?? -1) - (a.power ?? -1));
+    }
+    if (moveSort === "accuracy") {
+      return [...list].sort((a, b) => (b.accuracy ?? -1) - (a.accuracy ?? -1));
+    }
+    if (moveSort === "name") {
+      return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return list;
+  });
   let primaryType = $derived(pokemon?.types[0] ?? "normal");
   let primaryColor = $derived(TYPE_COLORS[primaryType] || "#777");
   let totalStats = $derived(pokemon ? statTotal(pokemon.stats) : 0);
@@ -299,14 +386,14 @@
         <div {...stylex.attrs(styles.navButtons)}>
           {#if prevId != null}
             <a
-              href={resolve(`/pokemon/${prevId}`)}
+              href={resolve(`pokemon/${prevId}`)}
               {...stylex.attrs(styles.siblingLink)}
               aria-label="Previous species">‹</a
             >
           {/if}
           {#if nextId != null}
             <a
-              href={resolve(`/pokemon/${nextId}`)}
+              href={resolve(`pokemon/${nextId}`)}
               {...stylex.attrs(styles.siblingLink)}
               aria-label="Next species">›</a
             >
@@ -365,51 +452,99 @@
                   {...stylex.attrs(
                     styles.chip,
                     isShiny ? styles.chipActive : styles.chipInactive,
-                  )}>{isShiny ? "★ Shiny" : "☆ Shiny"}</button
+                  )}
                 >
+                  <Icon name="sparkles" size="xs" />
+                  <span>Shiny</span>
+                </button>
               {/if}
               {#if pokemon.cries}
                 <button
-                  onclick={() => {
-                    const a = new Audio(pokemon!.cries!);
-                    a.volume = 0.4;
-                    a.play();
-                  }}
-                  {...stylex.attrs(styles.chip, styles.chipInactive)}
-                  aria-label="Play cry">🔊 Cry</button
+                  onclick={() => playCry("latest")}
+                  {...stylex.attrs(
+                    styles.chip,
+                    playingCry === "latest"
+                      ? styles.chipPlaying
+                      : styles.chipInactive,
+                  )}
+                  aria-label="Play cry"
                 >
+                  <Icon name="volume" size="xs" />
+                  <span>{playingCry === "latest" ? "Playing" : "Cry"}</span>
+                </button>
+              {/if}
+              {#if pokemon.cries_legacy}
+                <button
+                  onclick={() => playCry("legacy")}
+                  {...stylex.attrs(
+                    styles.chip,
+                    playingCry === "legacy"
+                      ? styles.chipPlaying
+                      : styles.chipInactive,
+                  )}
+                  aria-label="Play legacy cry"
+                >
+                  <Icon name="volume" size="xs" />
+                  <span>Legacy</span>
+                </button>
               {/if}
               <button
                 onclick={onFav}
                 {...stylex.attrs(
                   styles.chip,
                   fav ? styles.chipFav : styles.chipInactive,
-                )}>{fav ? "★ Saved" : "☆ Save"}</button
+                )}
               >
+                <Icon name={fav ? "star-filled" : "star"} size="xs" />
+                <span>{fav ? "Saved" : "Save"}</span>
+              </button>
               <a
-                href={resolve("/compare") + `?a=${pokemon.name}`}
+                href={resolve("compare") + `?a=${pokemon.name}`}
                 {...stylex.attrs(
                   styles.chip,
                   styles.chipInactive,
                   styles.chipLink,
-                )}>⇄ Compare</a
+                )}
               >
+                <Icon name="compare" size="xs" />
+                <span>Compare</span>
+              </a>
+
               <a
-                href={resolve("/team-builder") + `?p=${teamParam}`}
+                href={resolve("team-builder") + `?p=${teamParam}`}
                 {...stylex.attrs(
                   styles.chip,
                   styles.chipInactive,
                   styles.chipLink,
-                )}>⬡ Team</a
+                )}
               >
+                <Icon name="team" size="xs" />
+                <span>Team</span>
+              </a>
+
+              <a
+                href={resolve("damage-calc") + `?att=${pokemon.name}`}
+                {...stylex.attrs(
+                  styles.chip,
+                  styles.chipInactive,
+                  styles.chipLink,
+                )}
+              >
+                <Icon name="sword" size="xs" />
+                <span>Calc</span>
+              </a>
+
               <button
                 onclick={copyLink}
                 {...stylex.attrs(
                   styles.chip,
                   styles.chipInactive,
                   styles.chipLink,
-                )}>{linkCopied ? "Link copied!" : "🔗 Share"}</button
+                )}
               >
+                <Icon name={linkCopied ? "check" : "link"} size="xs" />
+                <span>{linkCopied ? "Copied!" : "Share"}</span>
+              </button>
             </div>
             <div {...stylex.attrs(styles.badgeCol)}>
               {#if pokemon.is_legendary}<a
@@ -502,7 +637,7 @@
               <div {...stylex.attrs(styles.formsRow)}>
                 {#each pokemon.forms as form}
                   <a
-                    href={resolve(`/pokemon/${form.name}`)}
+                    href={resolve(`pokemon/${form.name}`)}
                     {...stylex.attrs(
                       styles.formCard,
                       form.name === pokemon.name
@@ -550,8 +685,11 @@
                       )}
                     >
                       <div {...stylex.attrs(styles.abilityHead)}>
-                        <span {...stylex.attrs(styles.abilityName)}
-                          >{formatName(ability.name)}</span
+                        <a
+                          href={`${resolve("/abilities")}?q=${encodeURIComponent(ability.name)}`}
+                          title="View in Ability Dex"
+                          {...stylex.attrs(styles.abilityName)}
+                          >{formatName(ability.name)}</a
                         >
                         {#if ability.is_hidden}<span
                             {...stylex.attrs(styles.hiddenBadge)}>Hidden</span
@@ -603,24 +741,107 @@
           {:else if tab === "stats"}
             <div {...stylex.attrs(shared.panel)}>
               <div {...stylex.attrs(styles.statsHead)}>
-                <h2 {...stylex.attrs(styles.statsTitle)}>Base Stats</h2>
-                <div
-                  {...stylex.attrs(
-                    styles.totalBadge,
-                    dynamic.backgroundColor(`${primaryColor}22`),
-                    dynamic.color(primaryColor),
-                  )}
-                >
-                  {totalStats}
+                <h2 {...stylex.attrs(styles.statsTitle)}>
+                  {statMode === "base"
+                    ? "Base Stats"
+                    : statMode === "lv50"
+                      ? "Level 50 Stats"
+                      : "Level 100 Stats"}
+                </h2>
+                <div {...stylex.attrs(styles.statsHeadRight)}>
+                  <div {...stylex.attrs(styles.statModeGroup)}>
+                    {#each [{ id: "base", label: "Base" }, { id: "lv50", label: "Lv 50" }, { id: "lv100", label: "Lv 100" }] as mode}
+                      <button
+                        type="button"
+                        onclick={() =>
+                          (statMode = mode.id as "base" | "lv50" | "lv100")}
+                        {...stylex.attrs(
+                          styles.statModeBtn,
+                          statMode === mode.id && styles.statModeActive,
+                        )}>{mode.label}</button
+                      >
+                    {/each}
+                  </div>
+                  <div
+                    {...stylex.attrs(
+                      styles.totalBadge,
+                      dynamic.backgroundColor(`${primaryColor}22`),
+                      dynamic.color(primaryColor),
+                    )}
+                  >
+                    {totalStats}
+                  </div>
                 </div>
               </div>
               <div {...stylex.attrs(styles.chartsCol)}>
                 <div {...stylex.attrs(styles.radarWrap)}>
                   <RadarChart {pokemon} color={primaryColor} />
                 </div>
-                <div {...stylex.attrs(styles.barsWrap)}>
-                  <StatBars {pokemon} color={primaryColor} />
-                </div>
+                {#if statMode === "base"}
+                  <div {...stylex.attrs(styles.barsWrap)}>
+                    <StatBars {pokemon} color={primaryColor} />
+                  </div>
+                {:else}
+                  {@const lv = statMode === "lv50" ? 50 : 100}
+                  <div {...stylex.attrs(styles.statRangeTable)}>
+                    <div
+                      {...stylex.attrs(
+                        styles.statRangeRow,
+                        styles.statRangeHeader,
+                      )}
+                    >
+                      <span>Stat</span>
+                      <span {...stylex.attrs(styles.statRangeBase)}>Base</span>
+                      <span>Distribution</span>
+                      <span {...stylex.attrs(styles.statRangeValues)}
+                        >Min – Max</span
+                      >
+                    </div>
+                    {#each pokemon.stats as stat}
+                      {@const isHp = stat.name === "hp"}
+                      {@const minVal = statValue(stat.base_stat, lv, {
+                        iv: 0,
+                        ev: 0,
+                        hp: isHp,
+                        nature: isHp ? null : { up: null, down: stat.name },
+                        statKey: stat.name,
+                      })}
+                      {@const maxVal = statValue(stat.base_stat, lv, {
+                        iv: 31,
+                        ev: 252,
+                        hp: isHp,
+                        nature: isHp ? null : { up: stat.name, down: null },
+                        statKey: stat.name,
+                      })}
+                      <div {...stylex.attrs(styles.statRangeRow)}>
+                        <span {...stylex.attrs(styles.statRangeLabel)}
+                          >{STAT_LABELS[stat.name] ?? stat.name}</span
+                        >
+                        <span {...stylex.attrs(styles.statRangeBase)}
+                          >{stat.base_stat}</span
+                        >
+                        <div {...stylex.attrs(styles.statRangeTrack)}>
+                          <div
+                            {...stylex.attrs(
+                              styles.statRangeFill,
+                              dynamic.width(
+                                `${Math.min(100, (stat.base_stat / 255) * 100)}%`,
+                              ),
+                              dynamic.backgroundColor(primaryColor),
+                            )}
+                          ></div>
+                        </div>
+                        <span {...stylex.attrs(styles.statRangeValues)}
+                          >{minVal} – {maxVal}</span
+                        >
+                      </div>
+                    {/each}
+                    <p {...stylex.attrs(styles.statRangeHint)}>
+                      Min: 0 IV, 0 EV, hindering nature · Max: 31 IV, 252 EV,
+                      beneficial nature
+                    </p>
+                  </div>
+                {/if}
               </div>
             </div>
           {:else if tab === "matchups"}
@@ -652,17 +873,59 @@
                             ? dynamic.backgroundColor(`${primaryColor}33`)
                             : null,
                         )}
-                      >
-                        {MOVE_TAB_LABELS[t]} ({moveTabCounts[
+                        >{MOVE_TAB_LABELS[t]} ({moveTabCounts[
                           t as keyof typeof moveTabCounts
-                        ]})
-                      </button>
+                        ]})</button
+                      >
                     {/if}
                   {/each}
                 </div>
-                {#if activeMoveTab === "level_up" || activeMoveTab === "machine" || activeMoveTab === "egg" || activeMoveTab === "tutor"}
+                <div {...stylex.attrs(styles.moveControls)}>
+                  <input
+                    type="search"
+                    bind:value={moveSearch}
+                    placeholder="Filter moves..."
+                    aria-label="Filter moves"
+                    {...stylex.attrs(styles.moveSearch)}
+                  />
+                  <select
+                    bind:value={moveTypeFilter}
+                    aria-label="Filter moves by type"
+                    {...stylex.attrs(styles.moveSelect)}
+                  >
+                    <option value="">All types</option>
+                    {#each ALL_TYPES as t}
+                      <option value={t}>{formatName(t)}</option>
+                    {/each}
+                  </select>
+                  <select
+                    bind:value={moveClassFilter}
+                    aria-label="Filter moves by category"
+                    {...stylex.attrs(styles.moveSelect)}
+                  >
+                    <option value="">All categories</option>
+                    <option value="physical">Physical</option>
+                    <option value="special">Special</option>
+                    <option value="status">Status</option>
+                  </select>
+                  <select
+                    bind:value={moveSort}
+                    aria-label="Sort moves"
+                    {...stylex.attrs(styles.moveSelect)}
+                  >
+                    <option value="default">Default order</option>
+                    <option value="power">Power ↓</option>
+                    <option value="accuracy">Accuracy ↓</option>
+                    <option value="name">Name A-Z</option>
+                  </select>
+                </div>
+                {#if filteredMoves.length === 0}
+                  <div {...stylex.attrs(styles.moveEmpty)}>
+                    No moves match the current filter.
+                  </div>
+                {:else}
                   <div {...stylex.attrs(styles.twoColGrid)}>
-                    {#each moves[activeMoveTab as keyof PokemonMoves] as m}
+                    {#each filteredMoves as m}
                       <MoveTooltip move={m}>
                         {#snippet children()}
                           <div {...stylex.attrs(styles.moveRow)}>
@@ -676,12 +939,44 @@
                               size="xs"
                               tooltip={false}
                             />
-                            <span {...stylex.attrs(styles.moveName)}
-                              >{formatName(m.name)}</span
+                            <span
+                              title={formatName(m.damage_class)}
+                              {...stylex.attrs(
+                                styles.moveClassIcon,
+                                m.damage_class === "physical"
+                                  ? styles.moveClassPhysical
+                                  : m.damage_class === "special"
+                                    ? styles.moveClassSpecial
+                                    : styles.moveClassStatus,
+                              )}
+                            >
+                              <Icon
+                                name={m.damage_class === "physical"
+                                  ? "physical"
+                                  : m.damage_class === "special"
+                                    ? "special"
+                                    : "status"}
+                                size="xs"
+                              />
+                            </span>
+                            <a
+                              href={`${resolve("/moves")}?q=${encodeURIComponent(m.name)}`}
+                              {...stylex.attrs(styles.moveNameLink)}
+                              >{formatName(m.name)}</a
                             >
                             <span {...stylex.attrs(styles.moveStats)}>
                               {m.power ?? "—"}/{m.accuracy ?? "—"}/{m.pp ?? "—"}
                             </span>
+                            {#if m.power}
+                              <a
+                                href={`${resolve("/damage-calc")}?att=${pokemon?.name ?? ""}&move=${m.name}`}
+                                title="Test in Damage Calculator"
+                                aria-label={`Test ${formatName(m.name)} in Damage Calculator`}
+                                {...stylex.attrs(styles.moveCalcLink)}
+                              >
+                                <Icon name="sword" size="xs" />
+                              </a>
+                            {/if}
                           </div>
                         {/snippet}
                       </MoveTooltip>

@@ -4,45 +4,171 @@
     getSpeciesIds,
     getPokemonDetail,
     getAutocompleteList,
-  } from "$lib/api";
+  } from "#lib/api.js";
   import {
+    GEN_RANGES,
     artworkUrl,
     formatName,
+    generationShortLabel,
+    statTotal,
     type PokemonDetail,
-  } from "$lib/pokemon-types";
-  import { getQuizStats, saveQuizStats } from "$lib/storage";
-  import PokemonSearch from "$lib/components/PokemonSearch.svelte";
-  import FitViewport from "$lib/components/FitViewport.svelte";
-  import Pokeball from "$lib/components/Pokeball.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import Dropdown from "$lib/components/Dropdown.svelte";
-  import TypeBadge from "$lib/components/TypeBadge.svelte";
+  } from "#lib/pokemon-types.js";
+  import {
+    getQuizStats,
+    saveQuizStats,
+    getDailyQuizState,
+    saveDailyQuizState,
+    type DailyQuizState,
+  } from "#lib/storage.js";
+  import { flash } from "#lib/utils.js";
+  import PokemonSearch from "#lib/components/PokemonSearch.svelte";
+  import FitViewport from "#lib/components/FitViewport.svelte";
+  import Pokeball from "#lib/components/Pokeball.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import Dropdown from "#lib/components/Dropdown.svelte";
+  import TypeBadge from "#lib/components/TypeBadge.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../lib/styles/dynamic.stylex";
   import { styles } from "./styles";
 
   type Difficulty = "easy" | "normal" | "hard";
+  type QuizMode = "silhouette" | "cry" | "dex" | "higher-lower" | "daily";
 
+  const MODES: { id: QuizMode; label: string }[] = [
+    { id: "silhouette", label: "Silhouette" },
+    { id: "cry", label: "Cry Audio" },
+    { id: "dex", label: "Dex Entry" },
+    { id: "higher-lower", label: "Higher / Lower" },
+    { id: "daily", label: "Daily 5" },
+  ];
+
+  const HL_STATS: {
+    key: "total" | "attack" | "speed" | "hp";
+    label: string;
+  }[] = [
+    { key: "total", label: "Base Stat Total" },
+    { key: "attack", label: "Base Attack" },
+    { key: "speed", label: "Base Speed" },
+    { key: "hp", label: "Base HP" },
+  ];
+
+  let mode = $state<QuizMode>("silhouette");
+  let genFilter = $state("");
   let catalog = $state<{ name: string; id: number }[]>([]);
+  let speciesIds = $state<number[]>([]);
   let target = $state<{ name: string; id: number } | null>(null);
   let guess = $state("");
   let revealed = $state(false);
   let streak = $state(0);
   let hint = $state("");
   let loading = $state(true);
+  let roundLoading = $state(false);
   let error = $state(false);
   let difficulty = $state<Difficulty>("normal");
   let stats = $state(getQuizStats());
   let letterHint = $state(false);
   let typeHint = $state(false);
   let targetDetail = $state<PokemonDetail | null>(null);
+  let challengerDetail = $state<PokemonDetail | null>(null);
+  let hlStat = $state(HL_STATS[0]);
+  let hlOutcome = $state<"correct" | "wrong" | null>(null);
   let hintLoading = $state(false);
   let hintGen = 0;
+  let roundGen = 0;
   let silHeight = $state(240);
   let heroRef: HTMLElement | undefined = $state();
   let fixedTopRef: HTMLElement | undefined = $state();
   let fixedBottomRef: HTMLElement | undefined = $state();
+  let panelRef: HTMLElement | undefined = $state();
+
+  // Daily 5 state
+  const todayStr = new Date().toISOString().slice(0, 10);
+  let dailyState = $state<DailyQuizState>(getDailyQuizState(todayStr));
+  let dailyTargets = $state<{ name: string; id: number }[]>([]);
+  let dailyCopied = $state(false);
+
+  /** Deterministic PRNG seeded by YYYY-MM-DD so everyone gets the same Daily 5. */
+  function dailyIds(ids: number[], dateStr: string): number[] {
+    let seed = 0;
+    for (let i = 0; i < dateStr.length; i++) {
+      seed = (seed * 31 + dateStr.charCodeAt(i)) >>> 0;
+    }
+    const nextRand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const picked: number[] = [];
+    const used = new Set<number>();
+    while (picked.length < 5 && used.size < ids.length) {
+      const id = ids[Math.floor(nextRand() * ids.length)];
+      if (!used.has(id)) {
+        used.add(id);
+        picked.push(id);
+      }
+    }
+    return picked;
+  }
+
+  function filteredPool(): number[] {
+    let pool = speciesIds;
+    if (genFilter) {
+      const range = GEN_RANGES.find((g) => g.label === genFilter);
+      if (range) pool = pool.filter((id) => id >= range.min && id <= range.max);
+    } else if (difficulty === "easy") {
+      pool = pool.filter((id) => id <= 386);
+    }
+    return pool.length > 0 ? pool : speciesIds;
+  }
+
+  function pickRandomEntry(excludeId?: number) {
+    const pool = filteredPool();
+    let id = pool[Math.floor(Math.random() * pool.length)];
+    if (excludeId != null && pool.length > 1) {
+      for (let i = 0; i < 6 && id === excludeId; i++) {
+        id = pool[Math.floor(Math.random() * pool.length)];
+      }
+    }
+    return catalog.find((c) => c.id === id) ?? null;
+  }
+
+  function focusGuessInput() {
+    queueMicrotask(() => {
+      const input = panelRef?.querySelector<HTMLInputElement>(
+        "input[type='search']",
+      );
+      input?.focus();
+    });
+  }
+
+  function hlStatValue(
+    p: PokemonDetail,
+    key: (typeof HL_STATS)[number]["key"],
+  ) {
+    if (key === "total") return statTotal(p.stats);
+    return p.stats.find((s) => s.name === key)?.base_stat ?? 0;
+  }
+
+  function redactedFlavor(p: PokemonDetail | null): string {
+    if (!p?.flavor_text) return "No Pokédex entry available.";
+    const names = [p.species_name, p.name, formatName(p.species_name)];
+    let text = p.flavor_text;
+    for (const n of names) {
+      if (!n) continue;
+      const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      text = text.replace(new RegExp(escaped, "gi"), "████");
+    }
+    return text;
+  }
+
+  function playTargetCry() {
+    const url = targetDetail?.cries;
+    if (!url) return;
+    const a = new Audio(url);
+    a.volume = 0.45;
+    a.play().catch(() => {});
+  }
 
   async function newRound() {
     revealed = false;
@@ -51,54 +177,137 @@
     letterHint = false;
     typeHint = false;
     targetDetail = null;
+    challengerDetail = null;
+    hlOutcome = null;
     hintLoading = false;
     hintGen++;
+    const gen = ++roundGen;
+
     try {
-      const ids = await getSpeciesIds();
-      const pool = difficulty === "easy" ? ids.filter((id) => id <= 386) : ids;
-      const id = pool[Math.floor(Math.random() * pool.length)];
-      const entry = catalog.find((c) => c.id === id);
+      if (mode === "daily") {
+        if (dailyTargets.length === 0) {
+          const ids = dailyIds(speciesIds, todayStr);
+          dailyTargets = ids
+            .map((id) => catalog.find((c) => c.id === id))
+            .filter((x): x is { name: string; id: number } => !!x);
+        }
+        if (dailyState.completed) {
+          target = dailyTargets[dailyTargets.length - 1] ?? null;
+          revealed = true;
+          return;
+        }
+        target = dailyTargets[dailyState.index] ?? dailyTargets[0] ?? null;
+        focusGuessInput();
+        return;
+      }
+
+      const entry = pickRandomEntry();
       if (!entry) throw new Error("no catalog entry");
       target = entry;
+
+      if (mode === "cry" || mode === "dex") {
+        roundLoading = true;
+        const d = await getPokemonDetail(entry.name);
+        if (gen !== roundGen) return;
+        targetDetail = d;
+        roundLoading = false;
+        if (mode === "cry" && d.cries) playTargetCry();
+        focusGuessInput();
+        return;
+      }
+
+      if (mode === "higher-lower") {
+        roundLoading = true;
+        hlStat = HL_STATS[Math.floor(Math.random() * HL_STATS.length)];
+        const second = pickRandomEntry(entry.id);
+        if (!second) throw new Error("no second entry");
+        const [d1, d2] = await Promise.all([
+          getPokemonDetail(entry.name),
+          getPokemonDetail(second.name),
+        ]);
+        if (gen !== roundGen) return;
+        targetDetail = d1;
+        challengerDetail = d2;
+        roundLoading = false;
+        return;
+      }
+
+      focusGuessInput();
     } catch {
-      error = true;
+      if (gen === roundGen) {
+        roundLoading = false;
+        error = true;
+      }
     }
   }
 
-  /** Size the silhouette to the available viewport space (via FitViewport). */
   function fitQuiz(pageH: number) {
     const hero = heroRef?.getBoundingClientRect().height ?? 0;
     const fixedTop = fixedTopRef?.getBoundingClientRect().height ?? 0;
     const fixedBottom = fixedBottomRef?.getBoundingClientRect().height ?? 0;
-    // Shell padding (64) + hero margin (32) + panel padding (64 on md); the
-    // silhouette takes whatever remains.
     const avail = pageH - 64 - 32 - 64 - hero - fixedTop - fixedBottom;
-    // Envelope: min 10rem (small enough to fit short landscape phones),
-    // max min(72vw, 55vh, 30rem).
     const cap = Math.min(
       window.innerWidth * 0.72,
       window.innerHeight * 0.55,
-      480,
+      440,
     );
-    silHeight = Math.min(cap, Math.max(160, avail));
+    silHeight = Math.min(cap, Math.max(150, avail));
   }
 
-  /** Safety shrink when the document still overflows (footer wrap, etc.). */
   function shrinkSilhouette(px: number) {
-    silHeight = Math.max(160, silHeight - px);
+    silHeight = Math.max(150, silHeight - px);
   }
 
-  let fitDeps = $derived([target, revealed, hint, typeHint, difficulty]);
+  let fitDeps = $derived([
+    mode,
+    target,
+    revealed,
+    hint,
+    typeHint,
+    difficulty,
+    dailyState.index,
+  ]);
 
-  onMount(async () => {
-    catalog = (await getAutocompleteList()).results;
-    loading = false;
-    if (catalog.length === 0) {
-      error = true;
-    } else {
-      await newRound();
+  onMount(() => {
+    (async () => {
+      try {
+        const [ac, ids] = await Promise.all([
+          getAutocompleteList(),
+          getSpeciesIds(),
+        ]);
+        catalog = ac.results;
+        speciesIds = ids;
+        loading = false;
+        if (catalog.length === 0) error = true;
+        else await newRound();
+      } catch {
+        loading = false;
+        error = true;
+      }
+    })();
+
+    function onKey(e: KeyboardEvent) {
+      if (
+        e.key === "Enter" &&
+        revealed &&
+        !(mode === "daily" && dailyState.completed)
+      ) {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === "BUTTON") return;
+        e.preventDefault();
+        newRound();
+      }
     }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   });
+
+  function switchMode(next: QuizMode) {
+    if (mode === next) return;
+    mode = next;
+    streak = 0;
+    newRound();
+  }
 
   function changeDifficulty(d: string) {
     difficulty = d as Difficulty;
@@ -110,7 +319,7 @@
     hintLoading = true;
     const gen = ++hintGen;
     try {
-      const detail = await getPokemonDetail(target.name);
+      const detail = targetDetail ?? (await getPokemonDetail(target.name));
       if (gen === hintGen) {
         targetDetail = detail;
         typeHint = true;
@@ -122,10 +331,22 @@
     }
   }
 
-  function onGuess(name: string) {
-    if (!target || revealed) return;
-    if (name.toLowerCase() === target.name.toLowerCase()) {
-      revealed = true;
+  function recordResult(correct: boolean) {
+    if (mode === "daily") {
+      const nextResults: ("correct" | "wrong")[] = [
+        ...dailyState.results,
+        correct ? "correct" : "wrong",
+      ];
+      const nextIdx = dailyState.index + 1;
+      dailyState = {
+        date: todayStr,
+        results: nextResults,
+        index: nextIdx,
+        completed: nextIdx >= 5,
+      };
+      saveDailyQuizState(dailyState);
+    }
+    if (correct) {
       streak += 1;
       stats = {
         ...stats,
@@ -133,19 +354,54 @@
         best: Math.max(stats.best, streak),
         rounds: stats.rounds + 1,
       };
-      saveQuizStats(stats);
+    } else {
+      streak = 0;
+      stats = { ...stats, rounds: stats.rounds + 1 };
+    }
+    saveQuizStats(stats);
+  }
+
+  function onGuess(name: string) {
+    if (!target || revealed) return;
+    if (name.toLowerCase() === target.name.toLowerCase()) {
+      revealed = true;
+      recordResult(true);
+    } else if (mode === "daily") {
+      revealed = true;
+      hint = `You guessed ${formatName(name)}.`;
+      recordResult(false);
     } else {
       hint = `Not ${formatName(name)} — try again!`;
       setTimeout(() => (hint = ""), 2500);
     }
   }
 
+  function guessHigherLower(pick: "higher" | "lower") {
+    if (!targetDetail || !challengerDetail || revealed) return;
+    const baseVal = hlStatValue(targetDetail, hlStat.key);
+    const chalVal = hlStatValue(challengerDetail, hlStat.key);
+    const correct = pick === "higher" ? chalVal >= baseVal : chalVal <= baseVal;
+    revealed = true;
+    hlOutcome = correct ? "correct" : "wrong";
+    recordResult(correct);
+  }
+
   function skip() {
     if (!target) return;
     revealed = true;
-    streak = 0;
-    stats = { ...stats, rounds: stats.rounds + 1 };
-    saveQuizStats(stats);
+    recordResult(false);
+  }
+
+  async function shareDaily() {
+    const score = dailyState.results.filter((r) => r === "correct").length;
+    const grid = dailyState.results
+      .map((r) => (r === "correct" ? "🟩" : "🟥"))
+      .join("");
+    const text = `PokéRemote Daily ${todayStr} · ${score}/5\n${grid}`;
+    try {
+      await navigator.clipboard?.writeText(text);
+      flash((v) => (dailyCopied = v));
+    } catch {}
   }
 </script>
 
@@ -156,10 +412,10 @@
   onOverflow={shrinkSilhouette}
 >
   <div {...stylex.attrs(shared.toolHero)} bind:this={heroRef}>
-    <h1 {...stylex.attrs(shared.toolHeroTitle)}>Who's That Pokémon?</h1>
+    <h1 {...stylex.attrs(shared.toolHeroTitle)}>Pokémon Quiz</h1>
     <p {...stylex.attrs(shared.toolHeroText)}>
-      Guess the silhouette. Consecutive correct answers build your streak — pick
-      a difficulty and use hints on the easier modes.
+      Test your Pokédex knowledge across silhouettes, cries, Pokédex entries,
+      Higher/Lower stats, and the Daily 5 challenge.
     </p>
   </div>
 
@@ -175,99 +431,280 @@
       onaction={() => window.location.reload()}
     />
   {:else if target}
-    <div {...stylex.attrs(shared.panel, styles.panel)}>
-      <div bind:this={fixedTopRef} {...stylex.attrs(styles.controls)}>
-        <div {...stylex.attrs(styles.dropdownWrap)}>
-          <Dropdown
-            selected={difficulty}
-            onselect={changeDifficulty}
-            options={[
-              { value: "easy", label: "Easy", hint: "Gen I–III + hints" },
-              { value: "normal", label: "Normal", hint: "All species + hints" },
-              { value: "hard", label: "Hard", hint: "All species, no hints" },
-            ]}
-          />
-        </div>
-        <span {...stylex.attrs(styles.streak)}
-          >Streak: <b {...stylex.attrs(styles.streakValue)}>{streak}</b></span
-        >
-        <span {...stylex.attrs(styles.best)}>Best: {stats.best}</span>
-      </div>
-
-      <div {...stylex.attrs(styles.silhouetteWrap)}>
-        <div
-          {...stylex.attrs(
-            styles.silhouetteBox,
-            dynamic.height(`${silHeight}px`),
-          )}
-        >
-          <img
-            src={artworkUrl(target.id)}
-            alt={revealed ? formatName(target.name) : "Silhouette"}
-            {...stylex.attrs(
-              styles.silhouette,
-              revealed ? null : dynamic.filter("brightness(0) contrast(1.05)"),
-            )}
-          />
-        </div>
-      </div>
-
-      <div bind:this={fixedBottomRef}>
-        {#if revealed}
-          <h2 {...stylex.attrs(styles.answer)}>
-            {formatName(target.name)}
-          </h2>
-          <div {...stylex.attrs(styles.nextWrap)}>
-            <button onclick={newRound} {...stylex.attrs(styles.nextButton)}
-              >Next Pokémon</button
+    <div bind:this={panelRef} {...stylex.attrs(shared.panel, styles.panel)}>
+      <div bind:this={fixedTopRef}>
+        <div {...stylex.attrs(styles.modeTabs)}>
+          {#each MODES as m}
+            <button
+              type="button"
+              onclick={() => switchMode(m.id)}
+              {...stylex.attrs(
+                styles.modeTab,
+                mode === m.id && styles.modeTabActive,
+              )}>{m.label}</button
             >
+          {/each}
+        </div>
+
+        <div {...stylex.attrs(styles.controls)}>
+          {#if mode !== "daily" && mode !== "higher-lower"}
+            <div {...stylex.attrs(styles.dropdownWrap)}>
+              <Dropdown
+                selected={difficulty}
+                onselect={changeDifficulty}
+                options={[
+                  { value: "easy", label: "Easy", hint: "Gen I–III + hints" },
+                  {
+                    value: "normal",
+                    label: "Normal",
+                    hint: "All species + hints",
+                  },
+                  {
+                    value: "hard",
+                    label: "Hard",
+                    hint: "All species, no hints",
+                  },
+                ]}
+              />
+            </div>
+          {/if}
+          {#if mode !== "daily"}
+            <select
+              bind:value={genFilter}
+              onchange={() => newRound()}
+              aria-label="Filter quiz generation"
+              {...stylex.attrs(styles.genSelect)}
+            >
+              <option value="">All generations</option>
+              {#each GEN_RANGES as g}
+                <option value={g.label}
+                  >Gen {generationShortLabel(g.label)}</option
+                >
+              {/each}
+            </select>
+          {/if}
+          <span {...stylex.attrs(styles.streak)}
+            >Streak: <b {...stylex.attrs(styles.streakValue)}>{streak}</b></span
+          >
+          <span {...stylex.attrs(styles.best)}>Best: {stats.best}</span>
+        </div>
+
+        {#if mode === "daily"}
+          <div {...stylex.attrs(styles.dailyPips)}>
+            {#each Array(5) as _, i}
+              {@const res = dailyState.results[i]}
+              <span
+                {...stylex.attrs(
+                  styles.dailyPip,
+                  res === "correct"
+                    ? styles.dailyPipCorrect
+                    : res === "wrong"
+                      ? styles.dailyPipWrong
+                      : i === dailyState.index && !dailyState.completed
+                        ? styles.dailyPipCurrent
+                        : null,
+                )}
+              ></span>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      {#if roundLoading}
+        <div {...stylex.attrs(styles.loadingWrap)}>
+          <Pokeball spinning />
+        </div>
+      {:else if mode === "daily" && dailyState.completed}
+        <div {...stylex.attrs(styles.cryStage)}>
+          <h2 {...stylex.attrs(styles.answer)}>
+            Daily 5 Complete: {dailyState.results.filter((r) => r === "correct")
+              .length} / 5
+          </h2>
+          <p {...stylex.attrs(styles.prompt)}>
+            Come back tomorrow for a new set of 5 Pokémon!
+          </p>
+          <button
+            type="button"
+            onclick={shareDaily}
+            {...stylex.attrs(styles.shareScoreBtn)}
+          >
+            <Icon name={dailyCopied ? "check" : "link"} size="xs" />
+            <span>{dailyCopied ? "Copied score!" : "Share score"}</span>
+          </button>
+        </div>
+      {:else if mode === "higher-lower" && targetDetail && challengerDetail}
+        <p {...stylex.attrs(styles.prompt)}>
+          Does <b>{formatName(challengerDetail.name)}</b> have a higher or lower
+          <b>{hlStat.label}</b>?
+        </p>
+        <div {...stylex.attrs(styles.hlGrid)}>
+          <div {...stylex.attrs(styles.hlCard)}>
+            <img
+              src={artworkUrl(targetDetail.id)}
+              alt={formatName(targetDetail.name)}
+              {...stylex.attrs(styles.hlImg)}
+            />
+            <div {...stylex.attrs(styles.hlName)}>
+              {formatName(targetDetail.name)}
+            </div>
+            <div {...stylex.attrs(styles.hlStatVal)}>
+              {hlStatValue(targetDetail, hlStat.key)}
+            </div>
+          </div>
+          <div {...stylex.attrs(styles.hlCard)}>
+            <img
+              src={artworkUrl(challengerDetail.id)}
+              alt={formatName(challengerDetail.name)}
+              {...stylex.attrs(styles.hlImg)}
+            />
+            <div {...stylex.attrs(styles.hlName)}>
+              {formatName(challengerDetail.name)}
+            </div>
+            <div {...stylex.attrs(styles.hlStatVal)}>
+              {revealed ? hlStatValue(challengerDetail, hlStat.key) : "???"}
+            </div>
+          </div>
+        </div>
+        <div bind:this={fixedBottomRef}>
+          {#if revealed}
+            <p {...stylex.attrs(styles.prompt)}>
+              {hlOutcome === "correct" ? "Correct!" : "Not quite!"}
+            </p>
+            <div {...stylex.attrs(styles.nextWrap)}>
+              <button onclick={newRound} {...stylex.attrs(styles.nextButton)}
+                >Next Round (↵)</button
+              >
+            </div>
+          {:else}
+            <div {...stylex.attrs(styles.hlButtons)}>
+              <button
+                type="button"
+                onclick={() => guessHigherLower("higher")}
+                {...stylex.attrs(styles.hlHigher)}>Higher ↑</button
+              >
+              <button
+                type="button"
+                onclick={() => guessHigherLower("lower")}
+                {...stylex.attrs(styles.hlLower)}>Lower ↓</button
+              >
+            </div>
+          {/if}
+          <p {...stylex.attrs(styles.lifetime)}>
+            Lifetime: {stats.correct} correct across {stats.rounds} rounds
+          </p>
+        </div>
+      {:else}
+        {#if mode === "cry" && !revealed}
+          <div {...stylex.attrs(styles.cryStage)}>
+            <button
+              type="button"
+              onclick={playTargetCry}
+              {...stylex.attrs(styles.cryBtn)}
+            >
+              <Icon name="volume" size="md" />
+              <span>Play Pokémon Cry</span>
+            </button>
+          </div>
+        {:else if mode === "dex" && !revealed}
+          <div {...stylex.attrs(styles.cryStage)}>
+            <blockquote {...stylex.attrs(styles.dexQuoteBox)}>
+              "{redactedFlavor(targetDetail)}"
+            </blockquote>
           </div>
         {:else}
-          <p {...stylex.attrs(styles.prompt)}>Who's that Pokémon?</p>
-          <div {...stylex.attrs(styles.searchWrap)}>
-            <PokemonSearch
-              bind:value={guess}
-              options={catalog}
-              onselect={onGuess}
-              placeholder="Type your guess..."
-            />
+          <div {...stylex.attrs(styles.silhouetteWrap)}>
+            <div
+              {...stylex.attrs(
+                styles.silhouetteBox,
+                dynamic.height(`${silHeight}px`),
+              )}
+            >
+              <img
+                src={artworkUrl(target.id)}
+                alt={revealed ? formatName(target.name) : "Silhouette"}
+                {...stylex.attrs(
+                  styles.silhouette,
+                  revealed
+                    ? null
+                    : dynamic.filter("brightness(0) contrast(1.05)"),
+                )}
+              />
+            </div>
           </div>
-          {#if hint}<p {...stylex.attrs(styles.hint)}>{hint}</p>{/if}
-          {#if difficulty !== "hard"}
-            <div {...stylex.attrs(styles.hintRow)}>
-              <button
-                onclick={() => (letterHint = true)}
-                disabled={letterHint}
-                {...stylex.attrs(styles.hintButton)}
-                >{letterHint
-                  ? "Letter: " + formatName(target.name)[0]
-                  : "Reveal letter"}</button
-              >
-              <button
-                onclick={revealType}
-                disabled={typeHint || hintLoading}
-                {...stylex.attrs(styles.hintButton)}
-              >
-                {hintLoading ? "…" : typeHint ? "Type revealed" : "Reveal type"}
+        {/if}
+
+        <div bind:this={fixedBottomRef}>
+          {#if revealed}
+            <h2 {...stylex.attrs(styles.answer)}>
+              {formatName(target.name)}
+            </h2>
+            {#if hint}<p {...stylex.attrs(styles.hint)}>{hint}</p>{/if}
+            <div {...stylex.attrs(styles.nextWrap)}>
+              <button onclick={newRound} {...stylex.attrs(styles.nextButton)}>
+                {mode === "daily"
+                  ? "Next Daily Pokémon (↵)"
+                  : "Next Pokémon (↵)"}
               </button>
             </div>
-            {#if typeHint && targetDetail}
-              <div {...stylex.attrs(styles.typeHintRow)}>
-                <span>Type:</span>
-                {#each targetDetail.types as t}
-                  <TypeBadge type={t} size="xs" />
-                {/each}
+          {:else}
+            <p {...stylex.attrs(styles.prompt)}>
+              {mode === "cry"
+                ? "Which Pokémon makes this cry?"
+                : mode === "dex"
+                  ? "Which Pokémon does this Pokédex entry describe?"
+                  : mode === "daily"
+                    ? `Daily Challenge · Round ${dailyState.index + 1} of 5`
+                    : "Who's that Pokémon?"}
+            </p>
+            <div {...stylex.attrs(styles.searchWrap)}>
+              <PokemonSearch
+                bind:value={guess}
+                options={catalog}
+                onselect={onGuess}
+                placeholder="Type your guess..."
+              />
+            </div>
+            {#if hint}<p {...stylex.attrs(styles.hint)}>{hint}</p>{/if}
+            {#if difficulty !== "hard" && mode !== "daily"}
+              <div {...stylex.attrs(styles.hintRow)}>
+                <button
+                  onclick={() => (letterHint = true)}
+                  disabled={letterHint}
+                  {...stylex.attrs(styles.hintButton)}
+                  >{letterHint
+                    ? "Letter: " + formatName(target.name)[0]
+                    : "Reveal letter"}</button
+                >
+                <button
+                  onclick={revealType}
+                  disabled={typeHint || hintLoading}
+                  {...stylex.attrs(styles.hintButton)}
+                >
+                  {hintLoading
+                    ? "…"
+                    : typeHint
+                      ? "Type revealed"
+                      : "Reveal type"}
+                </button>
               </div>
+              {#if typeHint && targetDetail}
+                <div {...stylex.attrs(styles.typeHintRow)}>
+                  <span>Type:</span>
+                  {#each targetDetail.types as t}
+                    <TypeBadge type={t} size="xs" />
+                  {/each}
+                </div>
+              {/if}
             {/if}
+            <button onclick={skip} {...stylex.attrs(styles.skipButton)}
+              >Skip</button
+            >
           {/if}
-          <button onclick={skip} {...stylex.attrs(styles.skipButton)}
-            >Skip</button
-          >
-        {/if}
-        <p {...stylex.attrs(styles.lifetime)}>
-          Lifetime: {stats.correct} correct across {stats.rounds} rounds
-        </p>
-      </div>
+          <p {...stylex.attrs(styles.lifetime)}>
+            Lifetime: {stats.correct} correct across {stats.rounds} rounds
+          </p>
+        </div>
+      {/if}
     </div>
   {/if}
 </FitViewport>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
   import { dynamic } from "../styles/dynamic.stylex";
-  import type { ShellSx } from "$lib/styles/stylex-types";
+  import type { ShellSx } from "#lib/styles/stylex-types.js";
   import { onMount, untrack } from "svelte";
   import type { Snippet } from "svelte";
 

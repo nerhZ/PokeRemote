@@ -1,21 +1,29 @@
 <script lang="ts">
-  import { getMovesSlice, getMovesTotal, getMoveLearners } from "$lib/api";
+  import { page } from "$app/state";
+  import {
+    getMovesSlice,
+    getMovesTotal,
+    getMoveLearners,
+    searchMoves,
+  } from "#lib/api.js";
   import {
     ALL_TYPES,
     TYPE_COLORS,
     formatName,
     type MoveDetail,
-  } from "$lib/pokemon-types";
-  import TypeBadge from "$lib/components/TypeBadge.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import SearchInput from "$lib/components/SearchInput.svelte";
-  import FilterChip from "$lib/components/FilterChip.svelte";
-  import Skeleton from "$lib/components/Skeleton.svelte";
-  import InfiniteScroll from "$lib/components/InfiniteScroll.svelte";
-  import LearnerList from "$lib/components/LearnerList.svelte";
+  } from "#lib/pokemon-types.js";
+  import TypeBadge from "#lib/components/TypeBadge.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import SearchInput from "#lib/components/SearchInput.svelte";
+  import FilterChip from "#lib/components/FilterChip.svelte";
+  import Skeleton from "#lib/components/Skeleton.svelte";
+  import InfiniteScroll from "#lib/components/InfiniteScroll.svelte";
+  import LearnerList from "#lib/components/LearnerList.svelte";
+  import Pokeball from "#lib/components/Pokeball.svelte";
+  import Icon from "#lib/components/Icon.svelte";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { styles } from "./styles";
 
   let moves = $state<MoveDetail[]>([]);
@@ -27,11 +35,24 @@
   const PAGE = 300;
 
   let search = $state("");
+  let searchResults = $state<MoveDetail[]>([]);
+  let searchLoading = $state(false);
+  let searchGen = 0;
   let typeFilter = $state("");
   let classFilter = $state("");
+  let sortBy = $state<"name" | "power" | "accuracy" | "pp">("name");
   let stalled = $state(false);
 
   const DAMAGE_CLASSES = ["physical", "special", "status"];
+
+  let lastQ = "";
+  $effect(() => {
+    const q = page.url.searchParams.get("q") ?? "";
+    if (q !== lastQ) {
+      lastQ = q;
+      if (q) search = q;
+    }
+  });
 
   async function loadMore() {
     if (loadingMore) return;
@@ -40,8 +61,6 @@
     try {
       const { moves: slice, nextOffset } = await getMovesSlice(offset, PAGE);
       if (slice.length === 0) {
-        // Every fetch in this slice failed (offline/rate-limited): stop paging
-        // instead of re-requesting the same empty range forever.
         total = offset;
         if (moves.length === 0) error = "Failed to load moves";
         else stalled = true;
@@ -68,34 +87,65 @@
     }
   });
 
-  /** Moves matching the search box. Filtering and facet availability both build on this. */
-  let searched = $derived.by(() => {
-    const q = search.trim().toLowerCase();
-    return q ? moves.filter((m) => m.name.includes(q)) : moves;
+  // Search across the entire PokeAPI move catalog when a query is entered.
+  $effect(() => {
+    const q = search.trim();
+    if (!q) {
+      searchResults = [];
+      searchLoading = false;
+      return;
+    }
+    const gen = ++searchGen;
+    const timer = setTimeout(async () => {
+      searchLoading = true;
+      try {
+        const results = await searchMoves(q);
+        if (gen === searchGen) {
+          searchResults = results;
+          searchLoading = false;
+        }
+      } catch {
+        if (gen === searchGen) {
+          searchResults = [];
+          searchLoading = false;
+        }
+      }
+    }, 200);
+    return () => clearTimeout(timer);
   });
 
-  let filtered = $derived(
-    searched.filter(
+  let basePool = $derived(search.trim() ? searchResults : moves);
+
+  let filtered = $derived.by(() => {
+    const list = basePool.filter(
       (m) =>
         (!typeFilter || m.type === typeFilter) &&
         (!classFilter || m.damage_class === classFilter),
-    ),
-  );
+    );
+    if (sortBy === "power") {
+      return [...list].sort((a, b) => (b.power ?? -1) - (a.power ?? -1));
+    }
+    if (sortBy === "accuracy") {
+      return [...list].sort((a, b) => (b.accuracy ?? -1) - (a.accuracy ?? -1));
+    }
+    if (sortBy === "pp") {
+      return [...list].sort((a, b) => (b.pp ?? -1) - (a.pp ?? -1));
+    }
+    return list;
+  });
 
-  /** Types still present in the loaded set given the current search + class filter. */
   let possibleTypes = $derived.by(() => {
     const avail = new Set<string>();
-    for (const m of searched) {
+    for (const m of basePool) {
       if (classFilter && m.damage_class !== classFilter) continue;
       avail.add(m.type);
     }
     return avail;
   });
 
-  /** Damage classes still present in the loaded set given the current search + type filter. */
   let possibleClasses = $derived.by(() => {
     const avail = new Set<string>();
-    for (const m of searched) {
+    for (const m of basePool) {
       if (typeFilter && m.type !== typeFilter) continue;
       avail.add(m.damage_class);
     }
@@ -107,7 +157,7 @@
   <div {...stylex.attrs(shared.toolHero)}>
     <h1 {...stylex.attrs(shared.toolHeroTitle)}>Move Dex</h1>
     <p {...stylex.attrs(shared.toolHeroText)}>
-      Browse all moves with power, accuracy, PP, and effects. {total
+      Browse and search all moves with power, accuracy, PP, and effects. {total
         ? `${moves.length} / ${total} loaded`
         : ""}
     </p>
@@ -117,7 +167,7 @@
     <div {...stylex.attrs(styles.searchRow)}>
       <SearchInput
         bind:value={search}
-        placeholder="Search moves..."
+        placeholder="Search all moves..."
         sx={styles.searchInput}
       />
       <div {...stylex.attrs(styles.chipRow)}>
@@ -132,50 +182,84 @@
             active={typeFilter === t}
             variant="color"
             color={TYPE_COLORS[t]}
-            disabled={!loading && typeFilter !== t && !possibleTypes.has(t)}
+            disabled={!loading &&
+              !searchLoading &&
+              typeFilter !== t &&
+              !possibleTypes.has(t)}
             onclick={() => (typeFilter = typeFilter === t ? "" : t)}
           />
         {/each}
       </div>
     </div>
-    <div {...stylex.attrs(styles.chipRow)}>
-      {#each DAMAGE_CLASSES as c}
-        <FilterChip
-          label={c}
-          active={classFilter === c}
-          disabled={!loading && classFilter !== c && !possibleClasses.has(c)}
-          onclick={() => (classFilter = classFilter === c ? "" : c)}
-        />
-      {/each}
+    <div {...stylex.attrs(styles.controlsRow)}>
+      <div {...stylex.attrs(styles.chipRow)}>
+        {#each DAMAGE_CLASSES as c}
+          <FilterChip
+            label={c}
+            active={classFilter === c}
+            disabled={!loading &&
+              !searchLoading &&
+              classFilter !== c &&
+              !possibleClasses.has(c)}
+            onclick={() => (classFilter = classFilter === c ? "" : c)}
+          />
+        {/each}
+      </div>
+      <select
+        bind:value={sortBy}
+        aria-label="Sort moves"
+        {...stylex.attrs(styles.sortSelect)}
+      >
+        <option value="name">Sort: Name A-Z</option>
+        <option value="power">Sort: Power ↓</option>
+        <option value="accuracy">Sort: Accuracy ↓</option>
+        <option value="pp">Sort: PP ↓</option>
+      </select>
     </div>
   </div>
 
-  {#if search && moves.length > 0}
-    <p {...stylex.attrs(styles.resultNote)}>
-      Results only cover the {moves.length} of {total} moves loaded so far (loaded
-      alphabetically) — scroll to the bottom to load more.
-    </p>
-  {/if}
-
-  {#if loading}
+  {#if loading && !search.trim()}
     <Skeleton rows={12} />
-  {:else if error}
+  {:else if error && !search.trim()}
     <EmptyState
       title="Failed to load moves"
       subtitle={error}
       actionLabel="Try again"
       onaction={() => window.location.reload()}
     />
+  {:else if search.trim() && searchLoading}
+    <div {...stylex.attrs(styles.searchLoading)}>
+      <Pokeball spinning sx={styles.pokeballMd} />
+    </div>
   {:else if filtered.length === 0}
     <EmptyState title="No moves match" subtitle="Try different filters." />
   {:else}
     <div {...stylex.attrs(styles.grid)}>
-      {#each filtered as m}
+      {#each filtered as m (m.name)}
         <div {...stylex.attrs(shared.panel, styles.card)}>
           <div {...stylex.attrs(styles.cardHead)}>
             <TypeBadge type={m.type} size="xs" focusable={false} />
             <span {...stylex.attrs(styles.name)}>{formatName(m.name)}</span>
-            <span {...stylex.attrs(styles.damageClass)}>{m.damage_class}</span>
+            <span
+              {...stylex.attrs(
+                styles.classBadge,
+                m.damage_class === "physical"
+                  ? styles.classPhysical
+                  : m.damage_class === "special"
+                    ? styles.classSpecial
+                    : styles.classStatus,
+              )}
+            >
+              <Icon
+                name={m.damage_class === "physical"
+                  ? "physical"
+                  : m.damage_class === "special"
+                    ? "special"
+                    : "status"}
+                size="xs"
+              />
+              <span>{m.damage_class}</span>
+            </span>
           </div>
           <div {...stylex.attrs(styles.stats)}>
             Pow {m.power ?? "—"} / Acc {m.accuracy ?? "—"} / PP {m.pp ?? "—"}
@@ -193,18 +277,20 @@
           {/if}
         </div>
       {/each}
-      {#if loadingMore}
+      {#if !search.trim() && loadingMore}
         <Skeleton rows={6} tiles sx={styles.skeletonTile} />
       {/if}
     </div>
-    {#if stalled}
-      <div {...stylex.attrs(styles.retryWrap)}>
-        <button onclick={loadMore} {...stylex.attrs(styles.retryButton)}
-          >Couldn't load more moves — retry</button
-        >
-      </div>
-    {:else}
-      <InfiniteScroll {loadMore} hasMore={offset < total} />
+    {#if !search.trim()}
+      {#if stalled}
+        <div {...stylex.attrs(styles.retryWrap)}>
+          <button onclick={loadMore} {...stylex.attrs(styles.retryButton)}
+            >Couldn't load more moves — retry</button
+          >
+        </div>
+      {:else}
+        <InfiniteScroll {loadMore} hasMore={offset < total} />
+      {/if}
     {/if}
   {/if}
 </div>

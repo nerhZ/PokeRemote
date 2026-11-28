@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
-  import type { ImageSx } from "$lib/styles/stylex-types";
+  import type { ImageSx } from "#lib/styles/stylex-types.js";
   import { styles } from "./PokemonImageCore.styles";
 
   let {

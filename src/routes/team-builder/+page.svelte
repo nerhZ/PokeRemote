@@ -6,31 +6,34 @@
     getPokemonMetadata,
     getAutocompleteList,
     type AbilitySummary,
-  } from "$lib/api";
-  import { pageUrlSync, selectPokemonSlot } from "$lib/url-state";
+  } from "#lib/api.js";
+  import { pageUrlSync, selectPokemonSlot } from "#lib/url-state.js";
   import {
     TYPE_COLORS,
     ALL_TYPES,
     TYPE_CHART,
+    COMMON_BATTLE_ITEMS,
     NATURES,
     NATURES_MODIFIERS,
     NATURE_STAT_MODS,
     NATURE_OPTIONS,
     STAT_DEFS,
     formatName,
+    spriteUrl,
     statValue,
     typeColor,
     type MoveDetail,
     type PokemonDetail,
-  } from "$lib/pokemon-types";
+  } from "#lib/pokemon-types.js";
   import {
     parseShowdownTeam,
     formatShowdownSet,
     showdownNameToApi,
     moveNameToApi,
-  } from "$lib/showdown";
+  } from "#lib/showdown.js";
   import {
     saveTeam,
+    deleteSavedTeam,
     getSavedTeams,
     zeroEvs,
     evTotal,
@@ -39,22 +42,23 @@
     evsDecode,
     setEvValue,
     type EvSpread,
-  } from "$lib/storage";
-  import PokemonSearch from "$lib/components/PokemonSearch.svelte";
-  import TypeBadge from "$lib/components/TypeBadge.svelte";
-  import MoveTooltip from "$lib/components/MoveTooltip.svelte";
-  import Tooltip from "$lib/components/Tooltip.svelte";
-  import Dropdown from "$lib/components/Dropdown.svelte";
-  import EVInput from "$lib/components/EVInput.svelte";
-  import PokemonImage from "$lib/components/PokemonImage.svelte";
-  import TypePopup from "$lib/components/TypePopup.svelte";
-  import Pokeball from "$lib/components/Pokeball.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import ClearButton from "$lib/components/ClearButton.svelte";
-  import { clamp, flash } from "$lib/utils";
+    type SavedTeam,
+  } from "#lib/storage.js";
+  import PokemonSearch from "#lib/components/PokemonSearch.svelte";
+  import TypeBadge from "#lib/components/TypeBadge.svelte";
+  import MoveTooltip from "#lib/components/MoveTooltip.svelte";
+  import Tooltip from "#lib/components/Tooltip.svelte";
+  import Dropdown from "#lib/components/Dropdown.svelte";
+  import EVInput from "#lib/components/EVInput.svelte";
+  import PokemonImage from "#lib/components/PokemonImage.svelte";
+  import Pokeball from "#lib/components/Pokeball.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import ClearButton from "#lib/components/ClearButton.svelte";
+  import Icon from "#lib/components/Icon.svelte";
+  import { clamp, flash } from "#lib/utils.js";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../lib/styles/dynamic.stylex";
   import { styles } from "./styles";
 
@@ -81,6 +85,7 @@
     ability: string;
     nature: string;
     evs: EvSpread;
+    item: string;
   };
   let sets = $state<TeamSet[]>([]);
   let evWarning = $state("");
@@ -98,8 +103,14 @@
     allNames = (await getAutocompleteList()).results;
   });
 
-  function initSet() {
-    return { moves: ["", "", "", ""], ability: "", nature: "", evs: zeroEvs() };
+  function initSet(): TeamSet {
+    return {
+      moves: ["", "", "", ""],
+      ability: "",
+      nature: "",
+      evs: zeroEvs(),
+      item: "",
+    };
   }
 
   function abilityTooltip(pokemonName: string, abilityName: string) {
@@ -186,6 +197,7 @@
     if (editingIndex == null) return;
     const s = sets[editingIndex];
     if (!s) return;
+
     updateSetAt(editingIndex, {
       moves: s.moves.map((m, j) => (j === slot ? name : m)),
     });
@@ -199,6 +211,67 @@
   function pickNature(name: string) {
     if (editingIndex == null) return;
     updateSetAt(editingIndex, { nature: name });
+  }
+
+  function pickItem(name: string) {
+    if (editingIndex == null) return;
+    updateSetAt(editingIndex, { item: name });
+  }
+
+  function moveSlot(from: number, delta: -1 | 1) {
+    const to = from + delta;
+    if (to < 0 || to >= team.length) return;
+    const nextTeam = [...team];
+    const nextSets = [...sets];
+    while (nextSets.length < nextTeam.length) nextSets.push(initSet());
+    [nextTeam[from], nextTeam[to]] = [nextTeam[to], nextTeam[from]];
+    [nextSets[from], nextSets[to]] = [nextSets[to], nextSets[from]];
+    team = nextTeam;
+    sets = nextSets;
+    if (editingIndex === from) editingIndex = to;
+    else if (editingIndex === to) editingIndex = from;
+    syncUrl();
+  }
+
+  async function loadSavedTeam(t: SavedTeam) {
+    loadingTeam = true;
+    editingIndex = null;
+    team = [];
+    sets = [];
+    teamName = t.name;
+    try {
+      for (const n of t.names.slice(0, 6)) {
+        await addTeamMember(n);
+      }
+      sets = team.map((_, idx) => ({
+        moves: padMoves(t.moves[idx] ?? []),
+        ability: t.ability[idx] ?? "",
+        nature: t.nature[idx] ?? "",
+        evs: t.evs[idx] ? { ...zeroEvs(), ...t.evs[idx] } : zeroEvs(),
+        item: t.item?.[idx] ?? "",
+      }));
+      syncUrl();
+    } finally {
+      loadingTeam = false;
+    }
+  }
+
+  function removeSavedTeam(name: string) {
+    saved = deleteSavedTeam(name);
+  }
+
+  function calcUrlForSlot(i: number): string {
+    const p = team[i];
+    if (!p) return resolve("/damage-calc");
+    const s = sets[i];
+    const params = new URLSearchParams();
+    params.set("att", p.name);
+    if (previewLevel !== 50) params.set("al", String(previewLevel));
+    if (s?.nature) params.set("n", s.nature);
+    if (s?.evs && evTotal(s.evs) > 0) params.set("ae", evsEncode(s.evs));
+    const firstMove = s?.moves.find(Boolean);
+    if (firstMove) params.set("move", firstMove);
+    return `${resolve("/damage-calc")}?${params.toString()}`;
   }
 
   function saveSet() {
@@ -261,6 +334,7 @@
           s.nature || "_",
           evsEncode(s.evs),
         ];
+        if (s.item) parts.push(s.item);
         return parts.join("~");
       })
       .join(",");
@@ -276,12 +350,13 @@
     const parts = raw.split(",");
     const decoded: TeamSet[] = [];
     for (const part of parts) {
-      const [movesRaw, ability, nature, evsRaw] = part.split("~");
+      const [movesRaw, ability, nature, evsRaw, item] = part.split("~");
       decoded.push({
         moves: padMoves((movesRaw || "").split("|").slice(0, 4)),
         ability: ability === "_" ? "" : ability,
         nature: nature === "_" ? "" : nature,
         evs: evsDecode(evsRaw || "0"),
+        item: !item || item === "_" ? "" : item,
       });
     }
     return decoded;
@@ -294,6 +369,7 @@
       (s.moves.some((m) => m) ||
         !!s.ability ||
         !!s.nature ||
+        !!s.item ||
         evTotal(s.evs) > 0)
     );
   }
@@ -347,9 +423,10 @@
       sets.map((s) => s.ability),
       sets.map((s) => s.nature),
       sets.map((s) => s.evs),
+      sets.map((s) => s.item),
     );
     syncUrl();
-    const url = new URL(resolve("/team-builder"), window.location.origin);
+    const url = new URL(resolve("team-builder"), window.location.origin);
     for (const [key, value] of buildParams()) url.searchParams.set(key, value);
     navigator.clipboard?.writeText(url.toString());
     flash((v) => (copied = v));
@@ -362,6 +439,7 @@
         const s = sets[i];
         return formatShowdownSet({
           name: p.name,
+          item: s?.item ?? "",
           moves: s?.moves ?? [],
           ability: s?.ability ?? "",
           nature: s?.nature ?? "",
@@ -432,6 +510,7 @@
           .slice(0, 4);
         return {
           ...s,
+          item: parsedSet.item || s.item,
           moves: padMoves(moves),
           ability: meta?.abilities.some((a) => a.name === parsedSet.ability)
             ? parsedSet.ability
@@ -501,6 +580,91 @@
     teamHasMoves ? ALL_TYPES.filter((t) => offense[t] < 1) : [],
   );
 
+  /** Per-type team breakdown: who is weak, resistant, or immune to each attacking type. */
+  let coverageDetails = $derived.by(() => {
+    const out: Record<
+      string,
+      { weak: string[]; resist: string[]; immune: string[] }
+    > = {};
+    for (const t of ALL_TYPES) out[t] = { weak: [], resist: [], immune: [] };
+    for (const p of team) {
+      const e = p.type_effectiveness;
+      for (const t of e.four_x_weak)
+        out[t].weak.push(`${formatName(p.name)} (4×)`);
+      for (const t of e.two_x_weak)
+        out[t].weak.push(`${formatName(p.name)} (2×)`);
+      for (const t of e.half_resist)
+        out[t].resist.push(`${formatName(p.name)} (½×)`);
+      for (const t of e.quarter_resist)
+        out[t].resist.push(`${formatName(p.name)} (¼×)`);
+      for (const t of e.immune) out[t].immune.push(formatName(p.name));
+    }
+    return out;
+  });
+
+  /** Types that resist or are immune to the most of the team's shared weaknesses. */
+  let suggestedTypes = $derived.by(() => {
+    if (teamWeak.length === 0) return [];
+    const scores = ALL_TYPES.map((defType) => {
+      let score = 0;
+      for (const atk of teamWeak) {
+        const mult = TYPE_CHART[atk]?.[defType] ?? 1;
+        if (mult === 0) score += 2;
+        else if (mult < 1) score += 1;
+        else if (mult > 1) score -= 1;
+      }
+      return { type: defType, score };
+    })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 4);
+    return scores.map((s) => s.type);
+  });
+
+  /** Speed tier comparison across team members at previewLevel. */
+  let speedTiers = $derived.by(() => {
+    return team
+      .map((p, i) => {
+        const base = p.stats.find((st) => st.name === "speed")?.base_stat ?? 0;
+        const s = sets[i];
+        const mods = s?.nature ? NATURE_STAT_MODS[s.nature] : null;
+        const speed = statValue(base, previewLevel, {
+          iv: 31,
+          ev: s?.evs?.spe ?? 0,
+          nature: mods,
+          statKey: "speed",
+        });
+        return {
+          name: p.name,
+          speed,
+          color: typeColor(p.types),
+        };
+      })
+      .sort((a, b) => b.speed - a.speed);
+  });
+
+  let maxTeamSpeed = $derived(Math.max(1, ...speedTiers.map((x) => x.speed)));
+
+  /** Physical / Special / Status split across chosen team moves. */
+  let moveSplit = $derived.by(() => {
+    let physical = 0;
+    let special = 0;
+    let status = 0;
+    for (let i = 0; i < team.length; i++) {
+      const meta = metaCache[team[i].name];
+      const s = sets[i];
+      if (!meta || !s) continue;
+      for (const mvName of s.moves.filter(Boolean)) {
+        const mv = meta.moves.find((o) => o.name === mvName);
+        if (!mv) continue;
+        if (mv.damage_class === "physical") physical++;
+        else if (mv.damage_class === "special") special++;
+        else status++;
+      }
+    }
+    return { physical, special, status, total: physical + special + status };
+  });
+
   /** The four coverage summary sections rendered beside the heat map. */
   let coverageSections = $derived([
     {
@@ -517,7 +681,7 @@
     },
     {
       title: "Strong coverage",
-      color: styles.sectionRed,
+      color: styles.sectionGreen,
       types: teamStrong,
       empty: teamHasMoves
         ? "Nothing hits super effectively"
@@ -525,7 +689,7 @@
     },
     {
       title: "Blind spots",
-      color: styles.sectionGreen,
+      color: styles.sectionRed,
       types: teamBlind,
       empty: teamHasMoves
         ? "None — great coverage!"
@@ -611,8 +775,7 @@
             >{importLoading ? "Importing…" : "Import"}</button
           >
           <span {...stylex.attrs(styles.hintText)}
-            >Up to 6 · moves/ability/nature/EVs are applied, items and levels
-            are skipped</span
+            >Up to 6 · moves, items, ability, nature, and EVs are applied</span
           >
         </div>
       </div>
@@ -652,12 +815,47 @@
                   link={false}
                 />{/each}
             </span>
+            {#if sets[i]?.item}
+              <span {...stylex.attrs(styles.slotItemTag)}
+                >@ {formatName(sets[i].item)}</span
+              >
+            {/if}
             {#if hasSet}
               <span {...stylex.attrs(styles.setBadge)}> set </span>
             {/if}
           </button>
+          <div {...stylex.attrs(styles.slotActionsRow)}>
+            <button
+              type="button"
+              disabled={i === 0}
+              onclick={() => moveSlot(i, -1)}
+              aria-label="Move slot left"
+              title="Move left"
+              {...stylex.attrs(styles.slotActionBtn)}
+            >
+              <Icon name="chevron-left" size="xs" />
+            </button>
+            <a
+              href={calcUrlForSlot(i)}
+              aria-label={`Test ${formatName(p.name)} in Damage Calculator`}
+              title="Test in Damage Calculator"
+              {...stylex.attrs(styles.slotActionBtn)}
+            >
+              <Icon name="sword" size="xs" />
+            </a>
+            <button
+              type="button"
+              disabled={i >= team.length - 1}
+              onclick={() => moveSlot(i, 1)}
+              aria-label="Move slot right"
+              title="Move right"
+              {...stylex.attrs(styles.slotActionBtn)}
+            >
+              <Icon name="chevron-right" size="xs" />
+            </button>
+          </div>
           <a
-            href={resolve(`/pokemon/${p.name}`)}
+            href={resolve(`pokemon/${p.name}`)}
             {...stylex.attrs(styles.slotLink)}
             title="Open Pokédex">◉</a
           >
@@ -781,6 +979,20 @@
               </div>
             </div>
             <div>
+              <div {...stylex.attrs(styles.sectionLabel)}>Held Item</div>
+              <div {...stylex.attrs(styles.relative)}>
+                <Dropdown
+                  selected={s.item}
+                  onselect={pickItem}
+                  onclear={() => pickItem("")}
+                  buttonSx={styles.buttonMt2}
+                  placeholder="No held item"
+                  searchable
+                  options={COMMON_BATTLE_ITEMS}
+                />
+              </div>
+            </div>
+            <div>
               <div {...stylex.attrs(styles.sectionLabel)}>Nature</div>
               <div {...stylex.attrs(styles.relative)}>
                 <Dropdown
@@ -814,10 +1026,8 @@
                         previewLevel === lv
                           ? styles.levelButtonActive
                           : styles.levelButtonIdle,
-                      )}
+                      )}>Lv {lv}</button
                     >
-                      Lv {lv}
-                    </button>
                   {/each}
                 </div>
               </div>
@@ -870,9 +1080,49 @@
         <div {...stylex.attrs(styles.heatGrid)}>
           {#each ALL_TYPES as t}
             {@const c = coverage[t]}
-            <Tooltip popupSx={styles.tooltipWide}>
+            {@const detail = coverageDetails[t]}
+            <Tooltip popupSx={styles.heatTooltip}>
               {#snippet popup()}
-                <TypePopup type={t} />
+                <div {...stylex.attrs(styles.heatBreakdown)}>
+                  <div {...stylex.attrs(styles.tooltipTitle)}>
+                    {formatName(t)} attacks vs team
+                  </div>
+                  {#if detail.weak.length > 0}
+                    <div {...stylex.attrs(styles.heatBreakdownRow)}>
+                      <span {...stylex.attrs(styles.heatWeakText)}
+                        >Weak ({detail.weak.length})</span
+                      >
+                      <span {...stylex.attrs(styles.heatMembers)}
+                        >{detail.weak.join(", ")}</span
+                      >
+                    </div>
+                  {/if}
+                  {#if detail.resist.length > 0}
+                    <div {...stylex.attrs(styles.heatBreakdownRow)}>
+                      <span {...stylex.attrs(styles.heatResistText)}
+                        >Resists ({detail.resist.length})</span
+                      >
+                      <span {...stylex.attrs(styles.heatMembers)}
+                        >{detail.resist.join(", ")}</span
+                      >
+                    </div>
+                  {/if}
+                  {#if detail.immune.length > 0}
+                    <div {...stylex.attrs(styles.heatBreakdownRow)}>
+                      <span {...stylex.attrs(styles.heatImmuneText)}
+                        >Immune ({detail.immune.length})</span
+                      >
+                      <span {...stylex.attrs(styles.heatMembers)}
+                        >{detail.immune.join(", ")}</span
+                      >
+                    </div>
+                  {/if}
+                  {#if detail.weak.length === 0 && detail.resist.length === 0 && detail.immune.length === 0}
+                    <span {...stylex.attrs(styles.heatMembers)}
+                      >All teammates take neutral (1×) damage.</span
+                    >
+                  {/if}
+                </div>
               {/snippet}
               {#snippet trigger()}
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex: tooltip trigger; focus reveals the popup -->
@@ -893,9 +1143,16 @@
                       dynamic.color(TYPE_COLORS[t]),
                     )}>{t}</span
                   >
-                  <span {...stylex.attrs(styles.opacity60)}
-                    >{c >= 2 ? "Weak" : c <= -1 ? "Safe" : "OK"}</span
-                  >
+                  <span {...stylex.attrs(styles.opacity60)}>
+                    {#if detail.immune.length > 0}
+                      {detail.immune.length} Imm{#if detail.weak.length}
+                        · {detail.weak.length}W{/if}
+                    {:else if detail.weak.length || detail.resist.length}
+                      {detail.weak.length}W · {detail.resist.length}R
+                    {:else}
+                      OK
+                    {/if}
+                  </span>
                 </div>
               {/snippet}
             </Tooltip>
@@ -922,6 +1179,23 @@
             </div>
           </div>
         {/each}
+        {#if suggestedTypes.length > 0}
+          <div {...stylex.attrs(styles.gapBox)}>
+            <div {...stylex.attrs(styles.gapTitle)}>
+              Coverage gap finder — types covering shared weaknesses
+            </div>
+            <div {...stylex.attrs(styles.gapRow)}>
+              {#each suggestedTypes as st}
+                <a
+                  href={`${resolve("/")}?type=${st}`}
+                  {...stylex.attrs(styles.gapLink)}
+                >
+                  Find {formatName(st)} Pokémon →
+                </a>
+              {/each}
+            </div>
+          </div>
+        {/if}
         <div {...stylex.attrs(styles.teamFooter)}>
           <input
             bind:value={teamName}
@@ -942,14 +1216,131 @@
         </div>
         {#if saved.length}
           <div>
-            <h3 {...stylex.attrs(styles.savedTitle)}>Saved teams</h3>
+            <h3 {...stylex.attrs(styles.savedTitle)}>
+              Saved teams (click to load)
+            </h3>
             <div {...stylex.attrs(styles.savedList)}>
-              {#each saved.slice(0, 5) as t}
+              {#each saved.slice(0, 6) as t}
                 <div {...stylex.attrs(styles.savedItem)}>
-                  {t.name}: {t.names.map(formatName).join(", ")}
+                  <button
+                    type="button"
+                    onclick={() => loadSavedTeam(t)}
+                    {...stylex.attrs(styles.savedLoadBtn)}
+                    title={`Load ${t.name}`}
+                  >
+                    <span {...stylex.attrs(styles.savedSprites)}>
+                      {#each t.ids.slice(0, 6) as id}
+                        <PokemonImage
+                          src={spriteUrl(id)}
+                          {id}
+                          alt=""
+                          sx={styles.savedSprite}
+                        />
+                      {/each}
+                    </span>
+                    <span {...stylex.attrs(styles.savedName)}>{t.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onclick={() => removeSavedTeam(t.name)}
+                    aria-label={`Delete saved team ${t.name}`}
+                    title="Delete team"
+                    {...stylex.attrs(styles.savedDeleteBtn)}
+                  >
+                    <Icon name="trash" size="xs" />
+                  </button>
                 </div>
               {/each}
             </div>
+          </div>
+        {/if}
+      </div>
+    </div>
+
+    <div {...stylex.attrs(styles.insightsGrid)}>
+      <div {...stylex.attrs(shared.panel)}>
+        <div {...stylex.attrs(styles.finalStatsHead)}>
+          <h2 {...stylex.attrs(styles.panelTitle)}>
+            Speed Tiers (Lv {previewLevel})
+          </h2>
+          <div {...stylex.attrs(styles.typeRow)}>
+            {#each [50, 100] as lv}
+              <button
+                onclick={() => (previewLevel = lv)}
+                {...stylex.attrs(
+                  styles.levelButton,
+                  previewLevel === lv
+                    ? styles.levelButtonActive
+                    : styles.levelButtonIdle,
+                )}>Lv {lv}</button
+              >
+            {/each}
+          </div>
+        </div>
+        <div {...stylex.attrs(styles.speedList)}>
+          {#each speedTiers as entry}
+            <div {...stylex.attrs(styles.speedRow)}>
+              <span {...stylex.attrs(styles.speedName)}
+                >{formatName(entry.name)}</span
+              >
+              <div {...stylex.attrs(styles.speedTrack)}>
+                <div
+                  {...stylex.attrs(
+                    styles.speedFill,
+                    dynamic.width(`${(entry.speed / maxTeamSpeed) * 100}%`),
+                    dynamic.backgroundColor(entry.color),
+                  )}
+                ></div>
+              </div>
+              <span {...stylex.attrs(styles.speedVal)}>{entry.speed}</span>
+            </div>
+          {/each}
+        </div>
+      </div>
+
+      <div {...stylex.attrs(shared.panel)}>
+        <h2 {...stylex.attrs(styles.panelTitle)}>Offense Balance</h2>
+        {#if moveSplit.total === 0}
+          <p {...stylex.attrs(styles.coverageEmpty)}>
+            Assign moves to teammates to see Physical vs Special balance.
+          </p>
+        {:else}
+          <div {...stylex.attrs(styles.splitBar)}>
+            {#if moveSplit.physical > 0}
+              <div
+                {...stylex.attrs(
+                  styles.splitPhysical,
+                  dynamic.width(
+                    `${(moveSplit.physical / moveSplit.total) * 100}%`,
+                  ),
+                )}
+              ></div>
+            {/if}
+            {#if moveSplit.special > 0}
+              <div
+                {...stylex.attrs(
+                  styles.splitSpecial,
+                  dynamic.width(
+                    `${(moveSplit.special / moveSplit.total) * 100}%`,
+                  ),
+                )}
+              ></div>
+            {/if}
+            {#if moveSplit.status > 0}
+              <div
+                {...stylex.attrs(
+                  styles.splitStatus,
+                  dynamic.width(
+                    `${(moveSplit.status / moveSplit.total) * 100}%`,
+                  ),
+                )}
+              ></div>
+            {/if}
+          </div>
+          <div {...stylex.attrs(styles.splitLegend)}>
+            <span>Physical: <b>{moveSplit.physical}</b></span>
+            <span>Special: <b>{moveSplit.special}</b></span>
+            <span>Status: <b>{moveSplit.status}</b></span>
           </div>
         {/if}
       </div>
@@ -975,6 +1366,18 @@
                   <div {...stylex.attrs(styles.typeRow)}>
                     {#each p.types as t}<TypeBadge type={t} size="xs" />{/each}
                   </div>
+                  {#if s?.item}
+                    <span {...stylex.attrs(styles.muted70)}
+                      >@ {formatName(s.item)}</span
+                    >
+                  {/if}
+                  <a
+                    href={calcUrlForSlot(i)}
+                    {...stylex.attrs(styles.calcLinkChip)}
+                  >
+                    <Icon name="sword" size="xs" />
+                    <span>Test in Calc</span>
+                  </a>
                 </div>
                 {#if s}
                   <div {...stylex.attrs(styles.movesRow)}>

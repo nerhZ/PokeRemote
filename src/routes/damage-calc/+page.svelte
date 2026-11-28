@@ -5,8 +5,8 @@
     getPokemonMoves,
     getAutocompleteList,
     baseSpeciesName,
-  } from "$lib/api";
-  import { pageUrlSync, selectPokemonSlot } from "$lib/url-state";
+  } from "#lib/api.js";
+  import { pageUrlSync, selectPokemonSlot } from "#lib/url-state.js";
   import {
     TYPE_COLORS,
     TYPE_CHART,
@@ -16,13 +16,14 @@
     NATURE_STAT_MODS,
     calculateDamage,
     statValue,
+    statStageMultiplier,
     formatName,
     multiplierLabel,
     type EvolutionStage,
     type MoveInfo,
     type PokemonDetail,
     type PokemonMoves,
-  } from "$lib/pokemon-types";
+  } from "#lib/pokemon-types.js";
   import {
     EV_STATS,
     zeroEvs,
@@ -31,20 +32,21 @@
     evsDecode,
     setEvValue,
     type EvSpread,
-  } from "$lib/storage";
-  import PokemonSearch from "$lib/components/PokemonSearch.svelte";
-  import TypeBadge from "$lib/components/TypeBadge.svelte";
-  import MoveTooltip from "$lib/components/MoveTooltip.svelte";
-  import Pokeball from "$lib/components/Pokeball.svelte";
-  import EmptyState from "$lib/components/EmptyState.svelte";
-  import Dropdown from "$lib/components/Dropdown.svelte";
-  import EVInput from "$lib/components/EVInput.svelte";
-  import PokemonImage from "$lib/components/PokemonImage.svelte";
-  import ClearButton from "$lib/components/ClearButton.svelte";
-  import { clamp } from "$lib/utils";
+  } from "#lib/storage.js";
+  import PokemonSearch from "#lib/components/PokemonSearch.svelte";
+  import TypeBadge from "#lib/components/TypeBadge.svelte";
+  import MoveTooltip from "#lib/components/MoveTooltip.svelte";
+  import Pokeball from "#lib/components/Pokeball.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
+  import Dropdown from "#lib/components/Dropdown.svelte";
+  import EVInput from "#lib/components/EVInput.svelte";
+  import PokemonImage from "#lib/components/PokemonImage.svelte";
+  import ClearButton from "#lib/components/ClearButton.svelte";
+  import Icon from "#lib/components/Icon.svelte";
+  import { clamp } from "#lib/utils.js";
   import { onMount, untrack } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../lib/styles/dynamic.stylex";
   import { styles } from "./styles";
 
@@ -76,8 +78,15 @@
   let weather = $state("");
   let terrain = $state("");
   let crit = $state(false);
+  let burned = $state(false);
+  let reflect = $state(false);
+  let lightScreen = $state(false);
+  let attStage = $state(0);
+  let defStage = $state(0);
   let defNature = $state("");
   let roll = $state<"random" | "min" | "max">("random");
+
+  const STAGE_OPTIONS = [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6];
 
   const WEATHER_OPTIONS = [
     { value: "rain", label: "Rain" },
@@ -186,6 +195,11 @@
     const w = page.url.searchParams.get("w");
     const ter = page.url.searchParams.get("ter");
     const c = page.url.searchParams.get("c");
+    const brn = page.url.searchParams.get("brn");
+    const ref = page.url.searchParams.get("ref");
+    const ls = page.url.searchParams.get("ls");
+    const asg = page.url.searchParams.get("asg");
+    const dsg = page.url.searchParams.get("dsg");
     const dn = page.url.searchParams.get("dn");
     const r = page.url.searchParams.get("r");
     if (al) attLevel = clampInt(al, 1, 100, 50);
@@ -207,6 +221,11 @@
     weather = w && WEATHER_OPTIONS.some((o) => o.value === w) ? w : "";
     terrain = ter && TERRAIN_OPTIONS.some((o) => o.value === ter) ? ter : "";
     crit = c === "1";
+    burned = brn === "1";
+    reflect = ref === "1";
+    lightScreen = ls === "1";
+    attStage = asg ? clampInt(asg, -6, 6, 0) : 0;
+    defStage = dsg ? clampInt(dsg, -6, 6, 0) : 0;
     defNature = dn && dn in NATURE_STAT_MODS ? dn : "";
     roll = r === "min" || r === "max" ? r : "random";
     if (!att && !def) {
@@ -246,6 +265,11 @@
     if (weather) params.set("w", weather);
     if (terrain) params.set("ter", terrain);
     if (crit) params.set("c", "1");
+    if (burned) params.set("brn", "1");
+    if (reflect) params.set("ref", "1");
+    if (lightScreen) params.set("ls", "1");
+    if (attStage !== 0) params.set("asg", String(attStage));
+    if (defStage !== 0) params.set("dsg", String(defStage));
     if (defNature) params.set("dn", defNature);
     if (roll !== "random") params.set("r", roll);
     sync.push(params);
@@ -254,6 +278,65 @@
   function clearState() {
     sync.clear();
   }
+
+  async function swapSides() {
+    if (!attacker && !defender) return;
+    const prevAtt = attacker;
+    const prevDef = defender;
+    const prevAttLevel = attLevel;
+    const prevDefLevel = defLevel;
+    const prevAttNature = attNature;
+    const prevDefNature = defNature;
+    const prevAttIv = attIv;
+    const prevDefIv = defIv;
+    const prevAttEvs = { ...attEvs };
+    const prevDefEvs = { ...defEvs };
+    const prevAttStage = attStage;
+    const prevDefStage = defStage;
+
+    attLevel = prevDefLevel;
+    defLevel = prevAttLevel;
+    attNature = prevDefNature;
+    defNature = prevAttNature;
+    attIv = prevDefIv;
+    defIv = prevAttIv;
+    attEvs = prevDefEvs;
+    defEvs = prevAttEvs;
+    attStage = prevDefStage;
+    defStage = prevAttStage;
+    attItem = "";
+    defItem = "";
+    selectedMove = null;
+    moveList = null;
+
+    defender = prevAtt;
+    searchDef = prevAtt?.name ?? "";
+    if (prevDef) {
+      await selectAttacker(prevDef.name, null, undefined, true);
+    } else {
+      attacker = null;
+      searchAtt = "";
+    }
+    syncUrl();
+  }
+
+  /** Flatten all learn methods (level-up, TM, tutor, egg) into one deduplicated move list. */
+  function flattenMoves(m: PokemonMoves | null): MoveInfo[] {
+    if (!m) return [];
+    const seen = new Set<string>();
+    const out: MoveInfo[] = [];
+    for (const group of [m.level_up, m.machine, m.tutor, m.egg]) {
+      for (const mv of group) {
+        if (!seen.has(mv.name)) {
+          seen.add(mv.name);
+          out.push(mv);
+        }
+      }
+    }
+    return out;
+  }
+
+  let allMoves = $derived(flattenMoves(moveList));
 
   async function selectAttacker(
     name: string,
@@ -275,14 +358,20 @@
         movesError = false;
         const fetchName = name;
         try {
-          const m = await getPokemonMoves(name, { levelUpOnly: true });
+          let m = await getPokemonMoves(name);
+          if (
+            (!m || flattenMoves(m).length === 0) &&
+            p.name !== p.species_name
+          ) {
+            m = await getPokemonMoves(p.species_name);
+          }
           // Discard stale results: switching attackers (or clearing) while
           // this fetch is in flight changes attacker.name.
           if (attacker?.name !== fetchName) return;
           moveList = m;
           if (preferMove && m) {
             selectedMove =
-              m.level_up.find((mv) => mv.name === preferMove) ?? null;
+              flattenMoves(m).find((mv) => mv.name === preferMove) ?? null;
           }
         } catch {
           if (attacker?.name !== fetchName) return;
@@ -453,8 +542,8 @@
       (weather === "snow" && !isSpecial && defender.types.includes("ice"))
         ? 1.5
         : 1;
-    const baseEffectiveDef = Math.floor(def * defenseItemMult(isSpecial));
 
+    const baseEffectiveDef = Math.floor(def * defenseItemMult(isSpecial));
     let effectiveness = 1;
     for (const dt of defender.types) {
       const mult = TYPE_CHART[move.type]?.[dt];
@@ -476,17 +565,36 @@
 
     function calc(isCritical: boolean) {
       const itemMult = attackItemMult(effectiveness, isSpecial, move.type);
+      // Crits ignore negative attacker stages, positive defender stages, and screens.
+      const effectiveAttStage = isCritical ? Math.max(0, attStage) : attStage;
+      const effectiveDefStage = isCritical ? Math.min(0, defStage) : defStage;
+      const stagedAtk = Math.max(
+        1,
+        Math.floor(atk * statStageMultiplier(effectiveAttStage)),
+      );
+      const stagedDefBase = Math.max(
+        1,
+        Math.floor(baseEffectiveDef * statStageMultiplier(effectiveDefStage)),
+      );
+      const burnMult = !isSpecial && burned ? 0.5 : 1;
+      const screenMult = isCritical
+        ? 1
+        : !isSpecial && reflect
+          ? 0.5
+          : isSpecial && lightScreen
+            ? 0.5
+            : 1;
       return calculateDamage({
         level: attLevel,
         power: move.power,
-        attack: atk,
+        attack: stagedAtk,
         defense: isCritical
-          ? baseEffectiveDef
-          : Math.floor(baseEffectiveDef * envDefMult),
+          ? stagedDefBase
+          : Math.max(1, Math.floor(stagedDefBase * envDefMult)),
         stab,
         typeEffectiveness: effectiveness,
         isCritical,
-        modifiers: [itemMult, wm, tm],
+        modifiers: [itemMult, wm, tm, burnMult, screenMult],
       });
     }
 
@@ -503,6 +611,14 @@
       conditions.push(
         TERRAIN_OPTIONS.find((o) => o.value === terrain)?.label ?? terrain,
       );
+    if (attStage !== 0)
+      conditions.push(`Atk ${attStage > 0 ? `+${attStage}` : attStage}`);
+    if (defStage !== 0)
+      conditions.push(`Def ${defStage > 0 ? `+${defStage}` : defStage}`);
+    if (burned && !isSpecial) conditions.push("Burned (0.5×)");
+    if (reflect && !isSpecial && !crit) conditions.push("Reflect (0.5×)");
+    if (lightScreen && isSpecial && !crit)
+      conditions.push("Light Screen (0.5×)");
     if (crit) conditions.push("Critical hit");
     if (roll !== "random")
       conditions.push(roll === "min" ? "Min roll" : "Max roll");
@@ -516,8 +632,20 @@
       effLabel: effectivenessLabel(effectiveness),
       stab,
       isSpecial,
-      atk,
-      def: Math.floor(baseEffectiveDef * envDefMult),
+      atk: Math.max(
+        1,
+        Math.floor(
+          atk * statStageMultiplier(crit ? Math.max(0, attStage) : attStage),
+        ),
+      ),
+      def: Math.max(
+        1,
+        Math.floor(
+          baseEffectiveDef *
+            statStageMultiplier(crit ? Math.min(0, defStage) : defStage) *
+            (crit ? 1 : envDefMult),
+        ),
+      ),
       hp,
       ko,
       critRange,
@@ -528,17 +656,20 @@
 
   let damageResult = $derived(selectedMove ? computeMove(selectedMove) : null);
 
-  /** Level-up moves narrowed by the move-filter input (name substring). */
+  /** All learnable moves narrowed by the move-filter input (name substring). */
   let filteredMoveList = $derived.by(() => {
-    const ml = moveList;
-    if (!ml) return [];
     const q = moveFilter.trim().toLowerCase();
-    return q ? ml.level_up.filter((m) => m.name.includes(q)) : ml.level_up;
+    return q
+      ? allMoves.filter(
+          (m) =>
+            m.name.includes(q) || formatName(m.name).toLowerCase().includes(q),
+        )
+      : allMoves;
   });
 
   let bestMoves = $derived.by(() => {
-    if (!attacker || !defender || !moveList) return [];
-    return moveList.level_up
+    if (!attacker || !defender || allMoves.length === 0) return [];
+    return allMoves
       .map((m) => ({ move: m, result: computeMove(m) }))
       .filter(
         (
@@ -556,6 +687,27 @@
       .sort((a, b) => b.result.max - a.result.max)
       .slice(0, 5);
   });
+
+  let attSpeed = $derived(
+    attacker
+      ? statValue(baseStat(attacker, "speed"), attLevel, {
+          iv: attIv,
+          ev: attEvs.spe,
+          nature: attNature ? NATURE_STAT_MODS[attNature] : null,
+          statKey: "speed",
+        })
+      : 0,
+  );
+  let defSpeed = $derived(
+    defender
+      ? statValue(baseStat(defender, "speed"), defLevel, {
+          iv: defIv,
+          ev: defEvs.spe,
+          nature: defNature ? NATURE_STAT_MODS[defNature] : null,
+          statKey: "speed",
+        })
+      : 0,
+  );
 </script>
 
 {#snippet bestMovesList(
@@ -564,6 +716,7 @@
   <h2 {...stylex.attrs(styles.bestMovesTitle)}>
     Best moves vs {formatName(defender!.name)}
   </h2>
+
   <div {...stylex.attrs(styles.bestMovesList)}>
     {#each bestMoves as { move, result }}
       <button
@@ -600,10 +753,7 @@
 {/snippet}
 
 {#snippet selectedCard(p: PokemonDetail)}
-  <a
-    href={resolve(`/pokemon/${p.name}`)}
-    {...stylex.attrs(styles.selectedCard)}
-  >
+  <a href={resolve(`pokemon/${p.name}`)} {...stylex.attrs(styles.selectedCard)}>
     <PokemonImage
       src={p.sprites.other["official-artwork"].front_default}
       id={p.id}
@@ -632,7 +782,18 @@
           query params.
         </p>
       </div>
-      <ClearButton onclick={clearState} />
+      <div {...stylex.attrs(styles.heroActions)}>
+        <button
+          type="button"
+          onclick={swapSides}
+          disabled={!attacker && !defender}
+          {...stylex.attrs(styles.swapButton)}
+        >
+          <Icon name="swap" size="xs" />
+          <span>Swap sides</span>
+        </button>
+        <ClearButton onclick={clearState} />
+      </div>
     </div>
   </div>
 
@@ -702,16 +863,66 @@
               onIvChange={syncUrl}
             />
           </div>
+          <div {...stylex.attrs(styles.stageRow)}>
+            <span {...stylex.attrs(styles.levelLabel)}>Offense Stage</span>
+            <select
+              bind:value={attStage}
+              onchange={syncUrl}
+              aria-label="Attacker stat stage"
+              {...stylex.attrs(styles.stageSelect)}
+            >
+              {#each STAGE_OPTIONS as st}
+                <option value={st}>{st > 0 ? `+${st}` : st}</option>
+              {/each}
+            </select>
+          </div>
+          {@const attNatureMods = attNature
+            ? NATURE_STAT_MODS[attNature]
+            : null}
+          {@const attAtkVal = statValue(
+            baseStat(attacker, "attack"),
+            attLevel,
+            {
+              iv: attIv,
+              ev: attEvs.atk,
+              nature: attNatureMods,
+              statKey: "attack",
+            },
+          )}
+          {@const attSpaVal = statValue(
+            baseStat(attacker, "special-attack"),
+            attLevel,
+            {
+              iv: attIv,
+              ev: attEvs.spa,
+              nature: attNatureMods,
+              statKey: "special-attack",
+            },
+          )}
+          <div {...stylex.attrs(styles.statGrid, styles.evWrap)}>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>Attack</div>
+              <div {...stylex.attrs(styles.statValue)}>{attAtkVal}</div>
+            </div>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>Sp. Atk</div>
+              <div {...stylex.attrs(styles.statValue)}>{attSpaVal}</div>
+            </div>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>Speed</div>
+              <div {...stylex.attrs(styles.statValue)}>{attSpeed}</div>
+            </div>
+          </div>
           <div {...stylex.attrs(styles.moveFilterWrap)}>
             <input
               type="search"
               bind:value={moveFilter}
-              placeholder="Filter moves..."
+              placeholder={`Filter ${allMoves.length} moves (level, TM, tutor, egg)...`}
               aria-label="Filter attacker's moves"
               {...stylex.attrs(styles.moveFilter)}
             />
           </div>
-          <div {...stylex.attrs(styles.moveGrid)}>
+          <div {...stylex.attrs(styles.moveGrid, styles.moveGridScroll)}>
             {#each filteredMoveList as m}
               <MoveTooltip move={m}>
                 {#snippet children()}
@@ -802,6 +1013,19 @@
             options={NATURE_OPTIONS}
           />
         </div>
+        <div {...stylex.attrs(styles.stageRow)}>
+          <span {...stylex.attrs(styles.levelLabel)}>Defense Stage</span>
+          <select
+            bind:value={defStage}
+            onchange={syncUrl}
+            aria-label="Defender stat stage"
+            {...stylex.attrs(styles.stageSelect)}
+          >
+            {#each STAGE_OPTIONS as st}
+              <option value={st}>{st > 0 ? `+${st}` : st}</option>
+            {/each}
+          </select>
+        </div>
         <div {...stylex.attrs(styles.evWrap)}>
           <EVInput
             evs={defEvs}
@@ -811,11 +1035,16 @@
             onIvChange={syncUrl}
             label="Defender EVs"
             stats={EV_STATS.filter(
-              (s) => s.key === "hp" || s.key === "def" || s.key === "spd",
+              (s) =>
+                s.key === "hp" ||
+                s.key === "def" ||
+                s.key === "spd" ||
+                s.key === "spe",
             )}
-            cols={3}
+            cols={2}
           />
         </div>
+        {@const defNatureMods = defNature ? NATURE_STAT_MODS[defNature] : null}
         {@const defHp = statValue(baseStat(defender, "hp"), defLevel, {
           iv: defIv,
           ev: defEvs.hp,
@@ -824,11 +1053,18 @@
         {@const defDef = statValue(baseStat(defender, "defense"), defLevel, {
           iv: defIv,
           ev: defEvs.def,
+          nature: defNatureMods,
+          statKey: "defense",
         })}
         {@const defSpd = statValue(
           baseStat(defender, "special-defense"),
           defLevel,
-          { iv: defIv, ev: defEvs.spd },
+          {
+            iv: defIv,
+            ev: defEvs.spd,
+            nature: defNatureMods,
+            statKey: "special-defense",
+          },
         )}
         <div {...stylex.attrs(styles.statGrid)}>
           <div {...stylex.attrs(styles.statTile)}>
@@ -849,6 +1085,25 @@
   </div>
 
   {#if attacker && defender}
+    <div {...stylex.attrs(styles.speedBanner)}>
+      <span>
+        Speed check: {formatName(attacker.name)} ({attSpeed}) vs {formatName(
+          defender.name,
+        )} ({defSpeed})
+      </span>
+      {#if attSpeed > defSpeed}
+        <span {...stylex.attrs(styles.speedBadgeFaster)}>
+          {formatName(attacker.name)} outspeeds by +{attSpeed - defSpeed}
+        </span>
+      {:else if defSpeed > attSpeed}
+        <span {...stylex.attrs(styles.speedBadgeSlower)}>
+          {formatName(defender.name)} outspeeds by +{defSpeed - attSpeed}
+        </span>
+      {:else}
+        <span {...stylex.attrs(styles.speedBadgeTie)}>Speed tie</span>
+      {/if}
+    </div>
+
     <div {...stylex.attrs(shared.panel, styles.panelMb6)}>
       <h2 {...stylex.attrs(styles.panelTitle)}>Conditions</h2>
       <div {...stylex.attrs(styles.conditionsRow)}>
@@ -905,6 +1160,42 @@
             {...stylex.attrs(styles.critCheckbox)}
           />
           Critical hit (×1.5)
+        </label>
+        <label {...stylex.attrs(styles.critLabel)}>
+          <input
+            type="checkbox"
+            checked={burned}
+            onchange={(e) => {
+              burned = e.currentTarget.checked;
+              syncUrl();
+            }}
+            {...stylex.attrs(styles.critCheckbox)}
+          />
+          Attacker burned
+        </label>
+        <label {...stylex.attrs(styles.critLabel)}>
+          <input
+            type="checkbox"
+            checked={reflect}
+            onchange={(e) => {
+              reflect = e.currentTarget.checked;
+              syncUrl();
+            }}
+            {...stylex.attrs(styles.critCheckbox)}
+          />
+          Reflect
+        </label>
+        <label {...stylex.attrs(styles.critLabel)}>
+          <input
+            type="checkbox"
+            checked={lightScreen}
+            onchange={(e) => {
+              lightScreen = e.currentTarget.checked;
+              syncUrl();
+            }}
+            {...stylex.attrs(styles.critCheckbox)}
+          />
+          Light Screen
         </label>
       </div>
       {#if damageResult && !damageResult.noDamage && damageResult.conditions.length > 0}
@@ -1002,13 +1293,11 @@
           <div
             {...stylex.attrs(
               styles.resultStatValue,
-              dynamic.color(
-                (damageResult.effectiveness ?? 1) >= 2
-                  ? "#ff3e3e"
-                  : (damageResult.effectiveness ?? 1) < 1
-                    ? "#4ade80"
-                    : "#fff",
-              ),
+              (damageResult.effectiveness ?? 1) >= 2
+                ? styles.resultStrong
+                : (damageResult.effectiveness ?? 1) < 1
+                  ? styles.resultResist
+                  : styles.resultNeutral,
             )}
           >
             {damageResult.effLabel}
@@ -1019,7 +1308,7 @@
           <div
             {...stylex.attrs(
               styles.resultStatValue,
-              dynamic.color(damageResult.stab ? "#4ade80" : "#fff"),
+              damageResult.stab ? styles.resultResist : styles.resultNeutral,
             )}
           >
             {damageResult.stab ? "Yes (+50%)" : "No"}

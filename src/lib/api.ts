@@ -11,9 +11,9 @@ import {
   type PokemonFormSummary,
   type PokemonMoves,
   type EvolutionStage,
-  type RankingEntry,
-  type StatRankings,
-} from "$lib/pokemon-types";
+  type RankingPokemon,
+  type RankingStatKey,
+} from "#lib/pokemon-types.js";
 
 const API_BASE = "https://pokeapi.co/api/v2";
 
@@ -609,6 +609,7 @@ const fetchPokemonDetail = async (name: string): Promise<PokemonDetail> => {
     base_experience: data.base_experience,
     moves_count: movesCount,
     cries: data.cries?.latest ?? null,
+    cries_legacy: data.cries?.legacy ?? null,
     flavor_text: extractFlavorText(species),
     genus: extractGenus(species),
     is_legendary: species?.is_legendary ?? false,
@@ -753,11 +754,11 @@ const fetchPokemonMoves = async (
 };
 
 const RANKINGS_CACHE_KEY = "pokeremote:rankings";
-const RANKINGS_CACHE_VERSION = 3;
+const RANKINGS_CACHE_VERSION = 4;
 
 interface RankingsCache {
   version: number;
-  data: StatRankings;
+  data: RankingPokemon[];
   pokemonCount: number;
 }
 
@@ -809,14 +810,14 @@ function validateInBackground(
 export const getStatRankings = async (
   onProgress?: (done: number, total: number) => void,
 ): Promise<{
-  data: StatRankings;
+  data: RankingPokemon[];
   fromCache: boolean;
 }> => {
   const cached = readCache<RankingsCache>(
     RANKINGS_CACHE_KEY,
     RANKINGS_CACHE_VERSION,
   );
-  if (cached) {
+  if (cached?.data?.length) {
     // Serve the cached rankings instantly; validate the live count in the
     // background and rebuild only when it changed (offline keeps the cache).
     validateInBackground(
@@ -826,10 +827,7 @@ export const getStatRankings = async (
       cached.pokemonCount,
       async (pokemonCount) => {
         const fresh = await rebuildRankings(pokemonCount, onProgress);
-        // Never persist an empty result; it would otherwise come back as a
-        // permanent "No data" cache.
-        if (Object.values(fresh).every((list) => list.length === 0))
-          return null;
+        if (fresh.length === 0) return null;
         return { data: fresh, pokemonCount };
       },
     );
@@ -840,10 +838,7 @@ export const getStatRankings = async (
   const count = pokemonCount || TOTAL_POKEMON;
   const fresh = await rebuildRankings(count, onProgress);
 
-  // Never persist an empty result; it would otherwise come back as a
-  // permanent "No data" cache.
-  const rebuildEmpty = Object.values(fresh).every((list) => list.length === 0);
-  if (!rebuildEmpty) {
+  if (fresh.length > 0) {
     writeCache(RANKINGS_CACHE_KEY, RANKINGS_CACHE_VERSION, {
       data: fresh,
       pokemonCount: count,
@@ -855,42 +850,43 @@ export const getStatRankings = async (
 async function rebuildRankings(
   count: number,
   onProgress?: (done: number, total: number) => void,
-): Promise<StatRankings> {
+): Promise<RankingPokemon[]> {
   const listData = await fetchJson(
     `${API_BASE}/pokemon?limit=${count}&offset=0`,
   );
 
-  const allStats: {
-    name: string;
-    id: number;
-    image: string;
-    types: string[];
-    stats: Record<string, number>;
-  }[] = [];
-
   const results = await inBatches(
     listData.results,
     25,
-    async (p: any) => {
+    async (p: any): Promise<RankingPokemon | null> => {
       const id = parseIdFromUrl(p.url);
       try {
         const d = await fetchJson(`${API_BASE}/pokemon/${id}`);
-        const stats: Record<string, number> = {};
+        const stats: Record<RankingStatKey, number> = {
+          hp: 0,
+          attack: 0,
+          defense: 0,
+          special_attack: 0,
+          special_defense: 0,
+          speed: 0,
+          total: 0,
+          base_experience: d.base_experience ?? 0,
+          height: d.height ?? 0,
+          weight: d.weight ?? 0,
+          moves_count: d.moves?.length ?? 0,
+        };
         let total = 0;
         for (const s of d.stats) {
-          const key = s.stat.name.replace("-", "_");
-          stats[key] = s.base_stat;
-          total += s.base_stat;
+          const key = s.stat.name.replace("-", "_") as RankingStatKey;
+          if (key in stats) {
+            stats[key] = s.base_stat;
+            total += s.base_stat;
+          }
         }
         stats.total = total;
-        stats.base_experience = d.base_experience ?? 0;
-        stats.height = d.height ?? 0;
-        stats.weight = d.weight ?? 0;
-        stats.moves_count = d.moves?.length ?? 0;
         return {
           name: p.name,
           id,
-          image: artworkUrl(id),
           types: d.types.map((t: any) => t.type.name),
           stats,
         };
@@ -900,39 +896,7 @@ async function rebuildRankings(
     },
     onProgress,
   );
-  allStats.push(
-    ...results.filter(
-      (r): r is NonNullable<(typeof results)[number]> => r != null,
-    ),
-  );
-
-  function top10(key: string): RankingEntry[] {
-    return allStats
-      .filter((p) => p.stats[key] !== undefined && p.stats[key] > 0)
-      .sort((a, b) => b.stats[key] - a.stats[key])
-      .slice(0, 10)
-      .map((p) => ({
-        name: p.name,
-        id: p.id,
-        image: p.image,
-        value: p.stats[key],
-        types: p.types,
-      }));
-  }
-
-  return {
-    hp: top10("hp"),
-    attack: top10("attack"),
-    defense: top10("defense"),
-    special_attack: top10("special_attack"),
-    special_defense: top10("special_defense"),
-    speed: top10("speed"),
-    total: top10("total"),
-    base_experience: top10("base_experience"),
-    height: top10("height"),
-    weight: top10("weight"),
-    moves_count: top10("moves_count"),
-  } as StatRankings;
+  return results.filter((r): r is RankingPokemon => r != null);
 }
 
 const AUTOCOMPLETE_CACHE_KEY = "pokeremote:autocomplete";
@@ -1080,6 +1044,7 @@ interface CachedPokemonSummary {
   id: number;
   image: string;
   types: string[];
+  bst: number;
   form_count: number;
   forms: PokemonFormSummary[];
   gen: string;
@@ -1094,7 +1059,7 @@ interface GridCache {
 }
 
 const GRID_CACHE_KEY = "pokeremote:grid-cache";
-const GRID_CACHE_VERSION = 3;
+const GRID_CACHE_VERSION = 4;
 
 export async function getAllPokemonSummaries(
   onProgress?: (done: number, total: number) => void,
@@ -1163,12 +1128,19 @@ async function buildGridCache(
           r.ok ? r.json() : null,
         ));
       const types = pokeData ? pokeData.types.map((t: any) => t.type.name) : [];
+      const bst = pokeData?.stats
+        ? pokeData.stats.reduce(
+            (sum: number, st: any) => sum + (st.base_stat ?? 0),
+            0,
+          )
+        : 0;
 
       return {
         name: defaultForm?.name || s.name,
         id: speciesId,
         image: artworkUrl(speciesId),
         types,
+        bst,
         form_count: forms.length,
         forms,
         gen: getGeneration(speciesId),
@@ -1181,6 +1153,7 @@ async function buildGridCache(
         id: speciesId,
         image: artworkUrl(speciesId),
         types: [],
+        bst: 0,
         form_count: 1,
         forms: [defaultFormSummary(s.name, speciesId)],
         gen: getGeneration(speciesId),
@@ -1225,7 +1198,8 @@ async function buildGridCache(
 
 // ── Item search ──────────────────────────────────────────────────────────────
 
-const getAllItemNames = memoizedNameList(`${API_BASE}/item`);
+export const getAllItemNames = memoizedNameList(`${API_BASE}/item`);
+export const getAllAbilityNames = memoizedNameList(`${API_BASE}/ability`);
 
 export async function searchItems(query: string): Promise<ItemSummary[]> {
   const q = query.toLowerCase();
@@ -1236,6 +1210,39 @@ export async function searchItems(query: string): Promise<ItemSummary[]> {
       matches.map((m) => fetchItemDetail(`${API_BASE}/item/${m.id}`)),
     )
   ).filter((r): r is ItemSummary => r !== null);
+}
+
+const _itemCategoryCache = new Map<string, Promise<ItemSummary[]>>();
+
+/** Fetch items belonging to one or more PokeAPI item-category slugs (memoized). */
+export function getItemsByCategories(slugs: string[]): Promise<ItemSummary[]> {
+  const key = slugs.join(",");
+  const cached = _itemCategoryCache.get(key);
+  if (cached) return cached;
+  const promise = (async () => {
+    const lists = await Promise.all(
+      slugs.map((slug) =>
+        fetchJson(`${API_BASE}/item-category/${slug}`).catch(() => ({
+          items: [],
+        })),
+      ),
+    );
+    const urls: string[] = [];
+    const seen = new Set<string>();
+    for (const l of lists) {
+      for (const it of l.items ?? []) {
+        if (!seen.has(it.name)) {
+          seen.add(it.name);
+          urls.push(it.url);
+        }
+      }
+    }
+    const fetched = await inBatches(urls.slice(0, 120), 20, fetchItemDetail);
+    return fetched.filter((r): r is ItemSummary => r !== null);
+  })();
+  _itemCategoryCache.set(key, promise);
+  promise.catch(() => _itemCategoryCache.delete(key));
+  return promise;
 }
 
 type AbilitySummary = { name: string; description: string | null };
@@ -1349,11 +1356,28 @@ export async function getAllAbilities(): Promise<AbilityEntry[]> {
 
 // ── Moves dex ────────────────────────────────────────────────────────────────
 
-const getAllMoveNames = memoizedNameList(`${API_BASE}/move`);
+export const getAllMoveNames = memoizedNameList(`${API_BASE}/move`);
 let _sortedMoveNames: string[] | null = null;
 
 export async function getMovesTotal(): Promise<number> {
   return (await getAllMoveNames()).length;
+}
+
+/** Search across all PokeAPI moves (not limited to the loaded infinite-scroll slices). */
+export async function searchMoves(query: string): Promise<MoveDetail[]> {
+  const q = query.trim().toLowerCase().replace(/\s+/g, "-");
+  if (!q) return [];
+  const all = await getAllMoveNames();
+  const matches = all
+    .filter(
+      (m) =>
+        m.name.includes(q) ||
+        m.name.replace(/-/g, " ").includes(query.trim().toLowerCase()),
+    )
+    .slice(0, 60)
+    .map((m) => m.name);
+  const fetched = await fetchMoveDetails(matches);
+  return fetched.filter((m): m is MoveDetail => m !== null);
 }
 
 /** A name-sorted slice of move details; already-fetched moves come from cache.

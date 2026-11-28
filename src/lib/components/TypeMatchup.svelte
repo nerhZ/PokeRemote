@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { MATCHUP_COLORS, type TypeMatchup } from "$lib/pokemon-types";
+  import { MATCHUP_COLORS, type TypeMatchup } from "#lib/pokemon-types.js";
   import * as stylex from "@stylexjs/stylex";
-  import TypeBadge from "$lib/components/TypeBadge.svelte";
+  import TypeBadge from "#lib/components/TypeBadge.svelte";
   import { dynamic } from "../styles/dynamic.stylex";
   import { styles } from "./TypeMatchup.styles";
 
@@ -12,35 +12,35 @@
       [];
     if (effectiveness.four_x_weak.length)
       r.push({
-        label: "Strong",
+        label: "Weak to",
         mult: "4×",
         types: effectiveness.four_x_weak,
-        color: MATCHUP_COLORS.strong,
+        color: MATCHUP_COLORS.weak,
       });
     if (effectiveness.two_x_weak.length)
       r.push({
-        label: "Strong",
+        label: "Weak to",
         mult: "2×",
         types: effectiveness.two_x_weak,
-        color: MATCHUP_COLORS.strong,
+        color: MATCHUP_COLORS.weak,
       });
     if (effectiveness.half_resist.length)
       r.push({
-        label: "Weak",
+        label: "Resists",
         mult: "½×",
         types: effectiveness.half_resist,
-        color: MATCHUP_COLORS.weak,
+        color: MATCHUP_COLORS.strong,
       });
     if (effectiveness.quarter_resist.length)
       r.push({
-        label: "Weak",
+        label: "Resists",
         mult: "¼×",
         types: effectiveness.quarter_resist,
-        color: MATCHUP_COLORS.weak,
+        color: MATCHUP_COLORS.strong,
       });
     if (effectiveness.immune.length)
       r.push({
-        label: "No effect",
+        label: "Immune to",
         mult: "0×",
         types: effectiveness.immune,
         color: MATCHUP_COLORS.immune,

@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
   import EvolutionChain from "./EvolutionChain.svelte";
-  import { type EvolutionStage, formatName } from "$lib/pokemon-types";
+  import { type EvolutionStage, formatName } from "#lib/pokemon-types.js";
   import { resolve } from "$app/paths";
   import PokemonImage from "./PokemonImage.svelte";
   import { dynamic } from "../styles/dynamic.stylex";
@@ -50,7 +50,7 @@
 {#if stage}
   <div {...stylex.attrs(styles.root)}>
     <a
-      href={resolve(`/pokemon/${stage.name}`)}
+      href={resolve(`pokemon/${stage.name}`)}
       {...stylex.attrs(styles.link, stylex.defaultMarker())}
     >
       <div
@@ -83,10 +83,22 @@
           <div {...stylex.attrs(styles.childRow)}>
             <div {...stylex.attrs(styles.condition)}>
               <span {...stylex.attrs(styles.arrow)}>↓</span>
-              <span {...stylex.attrs(styles.conditionText)}
-                >{describe(child)}</span
-              >
+              {#if child.item || child.held_item}
+                {@const evoItem = child.item ?? child.held_item!}
+                <a
+                  href={`${resolve("/items")}?q=${encodeURIComponent(evoItem)}`}
+                  title={`View ${formatName(evoItem)} in Item Dex`}
+                  {...stylex.attrs(styles.conditionText, styles.conditionLink)}
+                >
+                  {describe(child)}
+                </a>
+              {:else}
+                <span {...stylex.attrs(styles.conditionText)}
+                  >{describe(child)}</span
+                >
+              {/if}
             </div>
+
             <EvolutionChain stage={child} {currentName} {color} />
           </div>
         {/each}

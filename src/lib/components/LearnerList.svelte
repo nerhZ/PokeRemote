@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import type { Learner } from "$lib/api";
-  import { formatId, formatName, spriteUrl } from "$lib/pokemon-types";
+  import type { Learner } from "#lib/api.js";
+  import { formatId, formatName, spriteUrl } from "#lib/pokemon-types.js";
   import * as stylex from "@stylexjs/stylex";
   import PokemonImage from "./PokemonImage.svelte";
   import Popover from "./Popover.svelte";
@@ -12,10 +12,11 @@
     count,
     label,
     fetchNames,
+
+    /** Button text for the given count, e.g. `(n) => `Learned by ${n}``. */
   }: {
     name: string;
     count: number;
-    /** Button text for the given count, e.g. `(n) => `Learned by ${n}``. */
     label: (count: number) => string;
     fetchNames: (name: string) => Promise<Learner[]>;
   } = $props();
@@ -60,7 +61,7 @@
       <div {...stylex.attrs(styles.grid)}>
         {#each learners as learner}
           <a
-            href={resolve(`/pokemon/${learner.name}`)}
+            href={resolve(`pokemon/${learner.name}`)}
             {...stylex.attrs(styles.item)}
           >
             <PokemonImage

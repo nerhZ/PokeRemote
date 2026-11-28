@@ -2,7 +2,7 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import EmptyState from "$lib/components/EmptyState.svelte";
+  import EmptyState from "#lib/components/EmptyState.svelte";
   import * as stylex from "@stylexjs/stylex";
   import { styles } from "./error.styles";
 </script>

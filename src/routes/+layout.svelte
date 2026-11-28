@@ -3,18 +3,25 @@
   import { goto, afterNavigate, beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { onMount } from "svelte";
-  import { applyTheme, getTheme, setTheme, type ThemeMode } from "$lib/storage";
-  import { isActive, gotoRandomPokemon } from "$lib/navigation";
-  import { dismissAppLoader } from "$lib/loader";
-  import { collapseStarted, collapseFinished } from "$lib/search-anim";
-  import { onDismiss } from "$lib/popup";
-  import PokemonSearch from "$lib/components/PokemonSearch.svelte";
-  import LoadingBar from "$lib/components/LoadingBar.svelte";
-  import NavMenu from "$lib/components/NavMenu.svelte";
-  import Pokeball from "$lib/components/Pokeball.svelte";
-  import SpriteToggle from "$lib/components/SpriteToggle.svelte";
+  import {
+    applyTheme,
+    getTheme,
+    setTheme,
+    type ThemeMode,
+  } from "#lib/storage.js";
+  import { isActive, gotoRandomPokemon } from "#lib/navigation.js";
+  import { dismissAppLoader } from "#lib/loader.js";
+  import { collapseStarted, collapseFinished } from "#lib/search-anim.js";
+  import { onDismiss } from "#lib/popup.js";
+  import PokemonSearch from "#lib/components/PokemonSearch.svelte";
+  import LoadingBar from "#lib/components/LoadingBar.svelte";
+  import NavMenu from "#lib/components/NavMenu.svelte";
+  import Pokeball from "#lib/components/Pokeball.svelte";
+  import SpriteToggle from "#lib/components/SpriteToggle.svelte";
+  import Icon, { type IconName } from "#lib/components/Icon.svelte";
+  import CommandPalette from "#lib/components/CommandPalette.svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../lib/styles/dynamic.stylex";
   import { styles } from "./layout.styles";
   import "../styles.css";
@@ -27,6 +34,7 @@
 
   let { children } = $props();
   let mobileOpen = $state(false);
+  let paletteOpen = $state(false);
   let theme = $state<ThemeMode>("dark");
   let showTop = $state(false);
   let searchCollapse = $state<HTMLDivElement | null>(null);
@@ -38,6 +46,7 @@
   // (a plain dismissal would close on pointerdown and the click would reopen).
   $effect(() => {
     if (!mobileOpen || !mobileMenu) return;
+
     return onDismiss(mobileMenu, () => (mobileOpen = false), {
       except: (target) =>
         menuButton != null &&
@@ -138,31 +147,53 @@
     };
   });
 
-  const groups = [
+  const groups: readonly {
+    label: string;
+    icon: IconName;
+    items: readonly {
+      href:
+        | "/compare"
+        | "/team-builder"
+        | "/damage-calc"
+        | "/rankings"
+        | "/items"
+        | "/abilities"
+        | "/moves"
+        | "/type-chart";
+      label: string;
+      icon: IconName;
+    }[];
+  }[] = [
     {
       label: "Tools",
-      icon: "⚒",
+      icon: "tools",
       items: [
-        { href: "/compare", label: "Compare", icon: "⇄" },
-        { href: "/team-builder", label: "Team", icon: "⬡" },
-        { href: "/damage-calc", label: "Damage", icon: "⚔" },
-        { href: "/rankings", label: "Rankings", icon: "★" },
+        { href: "/compare", label: "Compare", icon: "compare" },
+        { href: "/team-builder", label: "Team", icon: "team" },
+        { href: "/damage-calc", label: "Damage", icon: "sword" },
+        { href: "/rankings", label: "Rankings", icon: "star" },
       ],
     },
     {
       label: "Dexes",
-      icon: "◆",
+      icon: "book",
       items: [
-        { href: "/items", label: "Items", icon: "◆" },
-        { href: "/abilities", label: "Abilities", icon: "✧" },
-        { href: "/moves", label: "Moves", icon: "✦" },
-        { href: "/type-chart", label: "Type Chart", icon: "▤" },
+        { href: "/items", label: "Items", icon: "item" },
+        { href: "/abilities", label: "Abilities", icon: "ability" },
+        { href: "/moves", label: "Moves", icon: "move" },
+        { href: "/type-chart", label: "Type Chart", icon: "grid" },
       ],
     },
-  ] as const;
+  ];
 
-  const primary = [{ href: "/", label: "Pokédex", icon: "◎" }] as const;
-  const quiz = { href: "/quiz", label: "Quiz", icon: "❓" } as const;
+  const primary: readonly { href: "/"; label: string; icon: IconName }[] = [
+    { href: "/", label: "Pokédex", icon: "dex" },
+  ];
+  const quiz: { href: "/quiz"; label: string; icon: IconName } = {
+    href: "/quiz",
+    label: "Quiz",
+    icon: "quiz",
+  };
 
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
@@ -182,7 +213,16 @@
     window.addEventListener("scroll", onScroll, { passive: true });
 
     function onKey(e: KeyboardEvent) {
+      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        paletteOpen = !paletteOpen;
+        return;
+      }
+
+      if (paletteOpen) return;
+
       const tag = (e.target as HTMLElement)?.tagName;
+
       if (
         tag === "INPUT" ||
         tag === "TEXTAREA" ||
@@ -190,7 +230,8 @@
         (e.target as HTMLElement)?.isContentEditable
       )
         return;
-      if (e.key === "/" || (e.key === "k" && (e.metaKey || e.ctrlKey))) {
+
+      if (e.key === "/") {
         e.preventDefault();
         // resolve() so this works under a base path (GitHub Pages), where
         // page.url.pathname includes the repo name.
@@ -213,7 +254,9 @@
     };
   });
 
-  beforeNavigate(({ from, to }) => {
+  beforeNavigate(({ from, to, shallow }) => {
+    if (shallow) return;
+
     // Flip the fly-out before the route loads so it doesn't fight the next
     // page's data loading.
     if (to?.url) {
@@ -234,7 +277,8 @@
     }
   });
 
-  afterNavigate(({ to }) => {
+  afterNavigate(({ to, shallow }) => {
+    if (shallow) return;
     if (!to?.url) return;
     const pathname = to.url.pathname;
     if (to.url.search) {
@@ -259,7 +303,7 @@
     if (!to.url.search) {
       const saved = localStorage.getItem(`pageState:${pathname}`);
       if (saved) {
-        goto(`${pathname}${saved}`, { replaceState: true });
+        goto(`${pathname}${saved}`, { replace: true });
       }
     }
   });
@@ -285,7 +329,7 @@
       <svg viewBox="0 0 24 24" {...stylex.attrs(styles.icon)}>
         <path
           d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"
-        />
+        ></path>
       </svg>
     </a>
   {/snippet}
@@ -297,7 +341,7 @@
       aria-label="Toggle theme"
       title={showTitle ? "Toggle theme" : undefined}
     >
-      {theme === "dark" ? "☀" : "☾"}
+      <Icon name={theme === "dark" ? "sun" : "moon"} size="sm" />
     </button>
   {/snippet}
 
@@ -327,9 +371,13 @@
             href={resolve(link.href)}
             {...stylex.attrs(
               shared.navLink,
+              styles.navLinkInline,
               isActive(resolve(link.href)) && shared.navLinkActive,
-            )}>{link.icon} {link.label}</a
+            )}
           >
+            <Icon name={link.icon} size="xs" />
+            <span>{link.label}</span>
+          </a>
         {/each}
         {#each groups as group}
           <NavMenu
@@ -346,15 +394,41 @@
           href={resolve(quiz.href)}
           {...stylex.attrs(
             shared.navLink,
+            styles.navLinkInline,
             isActive(resolve(quiz.href)) && shared.navLinkActive,
-          )}>{quiz.icon} {quiz.label}</a
+          )}
         >
+          <Icon name={quiz.icon} size="xs" />
+          <span>{quiz.label}</span>
+        </a>
+        <button
+          type="button"
+          onclick={() => (paletteOpen = true)}
+          {...stylex.attrs(styles.cmdBtn)}
+          aria-label="Open command palette"
+          title="Command palette (Ctrl+K)"
+        >
+          <Icon name="search" size="xs" />
+          <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd>
+        </button>
         <SpriteToggle />
         {@render themeToggle(true)}
         {@render githubLink(true)}
       </div>
 
       <div {...stylex.attrs(styles.mobileIcons)}>
+        <button
+          type="button"
+          onclick={() => (paletteOpen = true)}
+          {...stylex.attrs(
+            shared.navLink,
+            styles.iconLink,
+            styles.cursorPointer,
+          )}
+          aria-label="Open command palette"
+        >
+          <Icon name="search" size="sm" />
+        </button>
         {@render themeToggle(false)}
         {@render githubLink(false)}
         <button
@@ -366,8 +440,10 @@
             styles.cursorPointer,
           )}
           aria-label="Menu"
-          aria-expanded={mobileOpen}>☰</button
+          aria-expanded={mobileOpen}
         >
+          <Icon name={mobileOpen ? "close" : "menu"} size="sm" />
+        </button>
       </div>
     </nav>
 
@@ -399,13 +475,16 @@
               shared.navLink,
               isActive(resolve(link.href)) && shared.navLinkActive,
               styles.menuLinkBlock,
-            )}>{link.icon} {link.label}</a
+            )}
           >
+            <Icon name={link.icon} size="xs" />
+            <span>{link.label}</span>
+          </a>
         {/each}
         {#each groups as group}
           <p {...stylex.attrs(styles.menuLabel)}>
-            {group.icon}
-            {group.label}
+            <Icon name={group.icon} size="xs" />
+            <span>{group.label}</span>
           </p>
           {#each group.items as item}
             <a
@@ -416,8 +495,11 @@
                 isActive(resolve(item.href)) && shared.navLinkActive,
                 styles.menuLinkBlock,
                 styles.menuLinkIndent,
-              )}>{item.icon} {item.label}</a
+              )}
             >
+              <Icon name={item.icon} size="xs" />
+              <span>{item.label}</span>
+            </a>
           {/each}
         {/each}
         <a
@@ -428,11 +510,17 @@
             isActive(resolve(quiz.href)) && shared.navLinkActive,
             styles.menuLinkMt,
             styles.menuLinkBlock,
-          )}>{quiz.icon} {quiz.label}</a
+          )}
         >
+          <Icon name={quiz.icon} size="xs" />
+          <span>{quiz.label}</span>
+        </a>
+
         <SpriteToggle mobile onclick={() => (mobileOpen = false)} />
+
         <p {...stylex.attrs(styles.shortcuts)}>
           Shortcuts: <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
+          <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> palette ·
           <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random
         </p>
       </div>
@@ -460,8 +548,8 @@
         stroke-linecap="round"
         stroke-linejoin="round"
       >
-        <path d="M12 19V5" />
-        <path d="m5 12 7-7 7 7" />
+        <path d="M12 19V5"></path>
+        <path d="m5 12 7-7 7 7"></path>
       </svg>
     </button>
   {/if}
@@ -470,7 +558,18 @@
     <p>
       Credit to PokeAPI · Pokémon and Pokémon character names are trademarks of
       Nintendo · Press <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
-      <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random
+      <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> palette ·
+      <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random ·
+      <button
+        type="button"
+        onclick={() => (paletteOpen = true)}
+        {...stylex.attrs(styles.footerAction)}
+      >
+        <Icon name="database" size="xs" />
+        Backup / Restore
+      </button>
     </p>
   </footer>
+
+  <CommandPalette bind:open={paletteOpen} onToggleTheme={toggleTheme} />
 </div>

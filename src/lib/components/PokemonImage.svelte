@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { ImageSx } from "$lib/styles/stylex-types";
-  import { spriteMode } from "$lib/sprite-mode.svelte";
+  import type { ImageSx } from "#lib/styles/stylex-types.js";
+  import { spriteMode } from "#lib/sprite-mode.svelte.js";
   import PokemonImageCore from "./PokemonImageCore.svelte";
 
   let {

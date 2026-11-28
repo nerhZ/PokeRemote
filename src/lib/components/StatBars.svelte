@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { type PokemonDetail, STAT_LABELS } from "$lib/pokemon-types";
+  import { type PokemonDetail, STAT_LABELS } from "#lib/pokemon-types.js";
   import * as stylex from "@stylexjs/stylex";
   import StatBar from "./StatBar.svelte";
   import { styles } from "./StatBars.styles";

@@ -3,9 +3,9 @@
   import { resolve } from "$app/paths";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { getAutocompleteList } from "$lib/api";
-  import { formatName, spriteUrl, tokenMatch } from "$lib/pokemon-types";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { getAutocompleteList } from "#lib/api.js";
+  import { formatName, spriteUrl, tokenMatch } from "#lib/pokemon-types.js";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import PokemonImage from "./PokemonImage.svelte";
   import { styles } from "./PokemonSearch.styles";
 
@@ -82,7 +82,7 @@
     onselect?.(name);
     if (navigate) {
       value = "";
-      goto(resolve(`/pokemon/${name}`));
+      goto(resolve(`pokemon/${name}`));
     }
   }
 

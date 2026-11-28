@@ -1,6 +1,6 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
-  import { contrastText } from "$lib/utils";
+  import { contrastText } from "#lib/utils.js";
   import { dynamic } from "../styles/dynamic.stylex";
   import { shared } from "../styles/shared.stylex";
   import { chipStyles } from "./FilterChip.styles";

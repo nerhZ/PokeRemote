@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { spriteMode } from "$lib/sprite-mode.svelte";
+  import { spriteMode } from "#lib/sprite-mode.svelte.js";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "$lib/styles/shared.stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
   import { styles } from "./SpriteToggle.styles";
 
   let {

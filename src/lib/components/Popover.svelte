@@ -1,7 +1,7 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
-  import type { PanelSx } from "$lib/styles/stylex-types";
-  import { onDismiss } from "$lib/popup";
+  import type { PanelSx } from "#lib/styles/stylex-types.js";
+  import { onDismiss } from "#lib/popup.js";
   import type { Snippet } from "svelte";
   import { styles } from "./Popover.styles";
 
