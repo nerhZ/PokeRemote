@@ -29,6 +29,5 @@ export const dynamic = stylex.create({
   gridTemplateColumns: (value: string) => ({
     "grid-template-columns": value,
   }),
-  searchH: (value: string) => ({ "--search-h": value }),
   opacity: (value: number) => ({ opacity: value }),
 });

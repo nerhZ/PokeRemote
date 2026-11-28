@@ -3,10 +3,10 @@
  * hover panels) so they never overflow the viewport edges.
  */
 
-export type PopupAlign = "left" | "right" | "center";
+type PopupAlign = "left" | "right" | "center";
 
 /** Decide which side to anchor on based on the trigger's horizontal center. */
-export function popupAlign(anchorX: number, popupWidth: number): PopupAlign {
+function popupAlign(anchorX: number, popupWidth: number): PopupAlign {
   const halfW = popupWidth / 2;
   if (anchorX + halfW > window.innerWidth) return "right";
   if (anchorX - halfW < 0) return "left";

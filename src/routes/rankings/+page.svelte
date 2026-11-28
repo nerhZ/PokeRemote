@@ -20,6 +20,8 @@
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import LoadProgress from "#lib/components/LoadProgress.svelte";
   import Skeleton from "#lib/components/Skeleton.svelte";
+  import Icon from "#lib/components/Icon.svelte";
+  import { teamDock } from "#lib/team-dock.svelte.js";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
@@ -307,6 +309,7 @@
     <div {...stylex.attrs(styles.list)}>
       {#each activeList as entry, i}
         {@const val = entry.stats[activeStat]}
+        {@const inDock = teamDock.has(entry.id)}
         <a
           href={resolve(`pokemon/${entry.name}`)}
           {...stylex.attrs(styles.item, stylex.defaultMarker())}
@@ -344,6 +347,23 @@
               ></div>
             </div>
           </div>
+          <button
+            type="button"
+            onclick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              teamDock.toggle({
+                id: entry.id,
+                name: entry.name,
+                types: entry.types,
+              });
+            }}
+            title={inDock ? "Remove from Team Dock" : "Add to Team Dock"}
+            aria-label={inDock ? "Remove from Team Dock" : "Add to Team Dock"}
+            {...stylex.attrs(styles.dockBtn, inDock && styles.dockBtnActive)}
+          >
+            <Icon name={inDock ? "check" : "plus"} size="xs" />
+          </button>
         </a>
       {/each}
     </div>

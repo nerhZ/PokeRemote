@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { page } from "$app/state";
   import { goto, afterNavigate, beforeNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { onMount } from "svelte";
@@ -11,18 +10,15 @@
   } from "#lib/storage.js";
   import { isActive, gotoRandomPokemon } from "#lib/navigation.js";
   import { dismissAppLoader } from "#lib/loader.js";
-  import { collapseStarted, collapseFinished } from "#lib/search-anim.js";
   import { onDismiss } from "#lib/popup.js";
-  import PokemonSearch from "#lib/components/PokemonSearch.svelte";
   import LoadingBar from "#lib/components/LoadingBar.svelte";
-  import NavMenu from "#lib/components/NavMenu.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
   import SpriteToggle from "#lib/components/SpriteToggle.svelte";
   import Icon, { type IconName } from "#lib/components/Icon.svelte";
   import CommandPalette from "#lib/components/CommandPalette.svelte";
+  import TeamDock from "#lib/components/TeamDock.svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
-  import { dynamic } from "../lib/styles/dynamic.stylex";
   import { styles } from "./layout.styles";
   import "../styles.css";
 
@@ -35,15 +31,12 @@
   let { children } = $props();
   let mobileOpen = $state(false);
   let paletteOpen = $state(false);
+  let railCollapsed = $state(false);
   let theme = $state<ThemeMode>("dark");
   let showTop = $state(false);
-  let searchCollapse = $state<HTMLDivElement | null>(null);
   let mobileMenu = $state<HTMLElement | null>(null);
   let menuButton = $state<HTMLButtonElement | null>(null);
 
-  // Outside-click/Escape closes the fly-out menu. The hamburger lives outside
-  // the panel, so it's excluded here - its own click handler does the toggle
-  // (a plain dismissal would close on pointerdown and the click would reopen).
   $effect(() => {
     if (!mobileOpen || !mobileMenu) return;
 
@@ -55,145 +48,48 @@
     });
   });
 
-  /** The Pokédex page has its own filter search, so hide the global one there. */
-  const onHome = $derived(page.url.pathname === resolve("/"));
+  type NavHref =
+    | "/"
+    | "/quiz"
+    | "/compare"
+    | "/team-builder"
+    | "/damage-calc"
+    | "/rankings"
+    | "/moves"
+    | "/abilities"
+    | "/items"
+    | "/type-chart";
 
-  /** Mobile search open state. Flips in beforeNavigate so the fly-out starts
-      before the route loads. Init value comes from the loaded route. */
-  let searchOpen = $state(page.url.pathname !== resolve("/"));
-  let prevOpen: boolean | null = null;
-  let searchRow = $state<HTMLDivElement | null>(null);
-  let searchH = $state(50);
-
-  // Track the search row's real open height (input + padding). A one-shot
-  // mount measure goes stale: the UI webfont swaps in after load (and
-  // document.fonts.ready can resolve before it does), leaving the open row
-  // shorter than its content so the panel rendered below paints over the
-  // input's bottom edge. Observe the row instead and keep both the CSS var
-  // and an open row's inline height current as its size changes.
-  $effect(() => {
-    const row = searchRow;
-    const outer = searchCollapse;
-    if (!row || !outer) return;
-    const applyHeight = () => {
-      searchH = Math.max(Math.ceil(row.getBoundingClientRect().height), 40);
-      if (searchOpen) outer.style.height = `${searchH}px`;
-    };
-    applyHeight();
-    const observer = new ResizeObserver(applyHeight);
-    observer.observe(row);
-    return () => observer.disconnect();
-  });
-
-  // The row never unmounts (a nav-torn-down node can't animate), so fly-out
-  // is hand-rolled: a frame-count rAF loop for height (stalls pause it
-  // instead of time-based animations skipping to the end) + a compositor
-  // opacity transition (keeps fading while the main thread is busy). The
-  // open height comes from the --search-h CSS var, which the ResizeObserver
-  // above keeps matched to the real content.
-  $effect(() => {
-    const outer = searchCollapse;
-    if (!outer) return;
-    const row: HTMLDivElement = outer;
-
-    const open = searchOpen;
-    const openH =
-      parseFloat(getComputedStyle(row).getPropertyValue("--search-h")) || 50;
-    const prev = prevOpen;
-    prevOpen = open;
-
-    // The row must only clip while animating. Idle, its overflow must stay
-    // visible or the absolute suggestion dropdown (top-full) gets cut off.
-    // On desktop the row is display:none (lg:hidden), so skip the animation
-    // entirely there (an invisible 1s loop would also block the home page's
-    // catalog load via collapseStarted).
-    const isMobile = matchMedia("(max-width: 1023px)").matches;
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const setEnd = () => {
-      row.style.height = open ? `${openH}px` : "0px";
-      row.style.overflow = "";
-      collapseFinished();
-    };
-
-    // First run, no change, desktop, or reduced motion → end state instantly.
-    if (prev === null || prev === open || !isMobile || reduced) {
-      setEnd();
-      return;
-    }
-
-    const from = open ? 0 : openH;
-    const to = open ? openH : 0;
-    row.style.height = `${from}px`;
-    row.style.overflow = "hidden";
-    if (!open) collapseStarted();
-
-    let f = 0;
-    let raf = requestAnimationFrame(tick);
-    function tick() {
-      f++;
-      const t = Math.min(f / 60, 1); // ~1000ms at 60fps
-      const eased = 1 - Math.pow(1 - t, 3);
-      row.style.height = `${Math.round(from + (to - from) * eased)}px`;
-      if (f < 60) raf = requestAnimationFrame(tick);
-      else {
-        row.style.overflow = "";
-        collapseFinished();
-      }
-    }
-    return () => {
-      cancelAnimationFrame(raf);
-      row.style.overflow = "";
-      collapseFinished();
-    };
-  });
-
-  const groups: readonly {
+  const navSections: readonly {
     label: string;
-    icon: IconName;
-    items: readonly {
-      href:
-        | "/compare"
-        | "/team-builder"
-        | "/damage-calc"
-        | "/rankings"
-        | "/items"
-        | "/abilities"
-        | "/moves"
-        | "/type-chart";
-      label: string;
-      icon: IconName;
-    }[];
+    items: readonly { href: NavHref; label: string; icon: IconName }[];
   }[] = [
     {
-      label: "Tools",
-      icon: "tools",
+      label: "Explore",
       items: [
-        { href: "/compare", label: "Compare", icon: "compare" },
-        { href: "/team-builder", label: "Team", icon: "team" },
-        { href: "/damage-calc", label: "Damage", icon: "sword" },
-        { href: "/rankings", label: "Rankings", icon: "star" },
+        { href: "/", label: "Pokédex", icon: "dex" },
+        { href: "/quiz", label: "Quiz", icon: "quiz" },
       ],
     },
     {
-      label: "Dexes",
-      icon: "book",
+      label: "Workbench",
       items: [
-        { href: "/items", label: "Items", icon: "item" },
-        { href: "/abilities", label: "Abilities", icon: "ability" },
-        { href: "/moves", label: "Moves", icon: "move" },
+        { href: "/team-builder", label: "Team Builder", icon: "team" },
+        { href: "/damage-calc", label: "Damage Calc", icon: "sword" },
+        { href: "/compare", label: "Compare", icon: "compare" },
+        { href: "/rankings", label: "Stat Rankings", icon: "star" },
+      ],
+    },
+    {
+      label: "Database",
+      items: [
+        { href: "/moves", label: "Move Dex", icon: "move" },
+        { href: "/abilities", label: "Ability Dex", icon: "ability" },
+        { href: "/items", label: "Item Dex", icon: "item" },
         { href: "/type-chart", label: "Type Chart", icon: "grid" },
       ],
     },
   ];
-
-  const primary: readonly { href: "/"; label: string; icon: IconName }[] = [
-    { href: "/", label: "Pokédex", icon: "dex" },
-  ];
-  const quiz: { href: "/quiz"; label: string; icon: IconName } = {
-    href: "/quiz",
-    label: "Quiz",
-    icon: "quiz",
-  };
 
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
@@ -233,13 +129,11 @@
 
       if (e.key === "/") {
         e.preventDefault();
-        // resolve() so this works under a base path (GitHub Pages), where
-        // page.url.pathname includes the repo name.
-        const onHome = page.url.pathname === resolve("/");
-        const el = document.querySelector<HTMLInputElement>(
-          onHome ? "main [data-global-search]" : "[data-global-search]",
+        const homeSearch = document.querySelector<HTMLInputElement>(
+          "main [data-global-search]",
         );
-        el?.focus();
+        if (homeSearch) homeSearch.focus();
+        else paletteOpen = true;
       }
       if (e.key === "r" || e.key === "R") {
         if (!e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -256,14 +150,6 @@
 
   beforeNavigate(({ from, to, shallow }) => {
     if (shallow) return;
-
-    // Flip the fly-out before the route loads so it doesn't fight the next
-    // page's data loading.
-    if (to?.url) {
-      const goingHome = to.url.pathname === resolve("/");
-      if (goingHome && searchOpen) searchOpen = false;
-      else if (!goingHome && !searchOpen) searchOpen = true;
-    }
 
     if (
       from?.route?.id &&
@@ -285,7 +171,6 @@
       localStorage.setItem(`pageState:${pathname}`, to.url.search);
     }
 
-    // Bound retained per-path states so they can't accumulate indefinitely.
     const stateKeys: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
@@ -310,7 +195,7 @@
 </script>
 
 <svelte:head>
-  <title>PokéRemote - Modern Pokedex</title>
+  <title>PokéRemote — Modern Pokédex</title>
   {#if import.meta.env.DEV}
     <link rel="stylesheet" href="/virtual:stylex.css" />
   {/if}
@@ -345,231 +230,229 @@
     </button>
   {/snippet}
 
-  <header {...stylex.attrs(styles.header)}>
-    <nav {...stylex.attrs(styles.nav)}>
-      <a href={resolve("/")} {...stylex.attrs(styles.brand)}>
-        <Pokeball sx={styles.pokeball} />
-        PokéRemote
-      </a>
-
-      <div
-        {...stylex.attrs(styles.desktopSearch, onHome && styles.searchClosed)}
-        inert={onHome}
+  <!-- Desktop Left Rail -->
+  <aside
+    aria-label="Primary navigation"
+    {...stylex.attrs(styles.rail, railCollapsed && styles.railCollapsed)}
+  >
+    <div
+      {...stylex.attrs(
+        styles.railBrandRow,
+        railCollapsed && styles.railBrandCollapsed,
+      )}
+    >
+      {#if !railCollapsed}
+        <a href={resolve("/")} {...stylex.attrs(styles.brand)}>
+          <Pokeball sx={styles.pokeball} />
+          <span {...stylex.attrs(styles.brandText)}>PokéRemote</span>
+        </a>
+      {/if}
+      <button
+        type="button"
+        onclick={() => (railCollapsed = !railCollapsed)}
+        aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+        title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+        {...stylex.attrs(styles.collapseBtn)}
       >
-        <div {...stylex.attrs(styles.searchWrap)}>
-          <PokemonSearch
-            navigate
-            globalSearch
-            placeholder="Search any Pokémon..."
-          />
+        <Icon name="sidebar" size="sm" />
+      </button>
+    </div>
+
+    <div {...stylex.attrs(styles.railBody)}>
+      {#each navSections as section}
+        <div {...stylex.attrs(styles.railSection)}>
+          {#if !railCollapsed}
+            <div {...stylex.attrs(styles.railSectionLabel)}>
+              {section.label}
+            </div>
+          {/if}
+          {#each section.items as item}
+            {@const href = resolve(item.href)}
+            <a
+              {href}
+              title={railCollapsed ? item.label : undefined}
+              {...stylex.attrs(
+                shared.navLink,
+                styles.railLink,
+                railCollapsed && styles.railLinkCentered,
+                isActive(href) && shared.navLinkActive,
+              )}
+            >
+              <Icon name={item.icon} size="sm" />
+              {#if !railCollapsed}
+                <span>{item.label}</span>
+              {/if}
+            </a>
+          {/each}
+        </div>
+      {/each}
+    </div>
+
+    <div {...stylex.attrs(styles.railFooter)}>
+      {#if !railCollapsed}
+        <SpriteToggle />
+      {/if}
+      <div
+        {...stylex.attrs(
+          styles.railToolsRow,
+          railCollapsed && styles.railToolsCollapsed,
+        )}
+      >
+        {@render themeToggle(true)}
+        {@render githubLink(true)}
+        <button
+          type="button"
+          onclick={gotoRandomPokemon}
+          title="Random Pokémon (R)"
+          aria-label="Random Pokémon"
+          {...stylex.attrs(
+            shared.navLink,
+            styles.iconLink,
+            styles.cursorPointer,
+          )}
+        >
+          <Icon name="shuffle" size="sm" />
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace Column -->
+  <div {...stylex.attrs(styles.contentCol)}>
+    <header {...stylex.attrs(styles.header)}>
+      <div {...stylex.attrs(styles.topBar)}>
+        <div {...stylex.attrs(styles.mobileBrand)}>
+          <a href={resolve("/")} {...stylex.attrs(styles.brand)}>
+            <Pokeball sx={styles.pokeball} />
+            <span>PokéRemote</span>
+          </a>
+        </div>
+
+        <div {...stylex.attrs(styles.desktopActions)}>
+          <button
+            type="button"
+            onclick={() => (paletteOpen = true)}
+            {...stylex.attrs(styles.cmdBtn)}
+            aria-label="Open quick jump palette"
+            title="Search Pokémon, moves, abilities, items & tools (Ctrl+K)"
+          >
+            <Icon name="search" size="xs" />
+            <span {...stylex.attrs(styles.cmdText)}
+              >Quick Jump — Pokémon, moves, abilities, items...</span
+            >
+            <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd>
+          </button>
+        </div>
+
+        <div {...stylex.attrs(styles.mobileIcons)}>
+          <button
+            type="button"
+            onclick={() => (paletteOpen = true)}
+            {...stylex.attrs(
+              shared.navLink,
+              styles.iconLink,
+              styles.cursorPointer,
+            )}
+            aria-label="Open quick jump palette"
+          >
+            <Icon name="search" size="sm" />
+          </button>
+          {@render themeToggle(false)}
+          {@render githubLink(false)}
+          <button
+            bind:this={menuButton}
+            onclick={() => (mobileOpen = !mobileOpen)}
+            {...stylex.attrs(
+              shared.navLink,
+              styles.iconLink,
+              styles.cursorPointer,
+            )}
+            aria-label="Menu"
+            aria-expanded={mobileOpen}
+          >
+            <Icon name={mobileOpen ? "close" : "menu"} size="sm" />
+          </button>
         </div>
       </div>
 
-      <div {...stylex.attrs(styles.navLinks)}>
-        {#each primary as link}
-          <a
-            href={resolve(link.href)}
-            {...stylex.attrs(
-              shared.navLink,
-              styles.navLinkInline,
-              isActive(resolve(link.href)) && shared.navLinkActive,
-            )}
-          >
-            <Icon name={link.icon} size="xs" />
-            <span>{link.label}</span>
-          </a>
-        {/each}
-        {#each groups as group}
-          <NavMenu
-            label={group.label}
-            icon={group.icon}
-            items={group.items.map((i) => ({
-              href: resolve(i.href),
-              label: i.label,
-              icon: i.icon,
-            }))}
-          />
-        {/each}
-        <a
-          href={resolve(quiz.href)}
-          {...stylex.attrs(
-            shared.navLink,
-            styles.navLinkInline,
-            isActive(resolve(quiz.href)) && shared.navLinkActive,
-          )}
-        >
-          <Icon name={quiz.icon} size="xs" />
-          <span>{quiz.label}</span>
-        </a>
-        <button
-          type="button"
-          onclick={() => (paletteOpen = true)}
-          {...stylex.attrs(styles.cmdBtn)}
-          aria-label="Open command palette"
-          title="Command palette (Ctrl+K)"
-        >
-          <Icon name="search" size="xs" />
-          <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd>
-        </button>
-        <SpriteToggle />
-        {@render themeToggle(true)}
-        {@render githubLink(true)}
-      </div>
-
-      <div {...stylex.attrs(styles.mobileIcons)}>
-        <button
-          type="button"
-          onclick={() => (paletteOpen = true)}
-          {...stylex.attrs(
-            shared.navLink,
-            styles.iconLink,
-            styles.cursorPointer,
-          )}
-          aria-label="Open command palette"
-        >
-          <Icon name="search" size="sm" />
-        </button>
-        {@render themeToggle(false)}
-        {@render githubLink(false)}
-        <button
-          bind:this={menuButton}
-          onclick={() => (mobileOpen = !mobileOpen)}
-          {...stylex.attrs(
-            shared.navLink,
-            styles.iconLink,
-            styles.cursorPointer,
-          )}
-          aria-label="Menu"
-          aria-expanded={mobileOpen}
-        >
-          <Icon name={mobileOpen ? "close" : "menu"} size="sm" />
-        </button>
-      </div>
-    </nav>
-
-    <div
-      {...stylex.attrs(
-        styles.mobileSearch,
-        !searchOpen && styles.mobileSearchClosed,
-        dynamic.searchH(`${searchH}px`),
-      )}
-      inert={!searchOpen}
-      bind:this={searchCollapse}
-    >
-      <div bind:this={searchRow} {...stylex.attrs(styles.searchRow)}>
-        <PokemonSearch
-          navigate
-          globalSearch
-          placeholder="Search any Pokémon..."
-        />
-      </div>
-    </div>
-
-    {#if mobileOpen}
-      <div bind:this={mobileMenu} {...stylex.attrs(styles.mobileMenu)}>
-        {#each primary as link}
-          <a
-            href={resolve(link.href)}
-            onclick={() => (mobileOpen = false)}
-            {...stylex.attrs(
-              shared.navLink,
-              isActive(resolve(link.href)) && shared.navLinkActive,
-              styles.menuLinkBlock,
-            )}
-          >
-            <Icon name={link.icon} size="xs" />
-            <span>{link.label}</span>
-          </a>
-        {/each}
-        {#each groups as group}
-          <p {...stylex.attrs(styles.menuLabel)}>
-            <Icon name={group.icon} size="xs" />
-            <span>{group.label}</span>
-          </p>
-          {#each group.items as item}
-            <a
-              href={resolve(item.href)}
-              onclick={() => (mobileOpen = false)}
-              {...stylex.attrs(
-                shared.navLink,
-                isActive(resolve(item.href)) && shared.navLinkActive,
-                styles.menuLinkBlock,
-                styles.menuLinkIndent,
-              )}
-            >
-              <Icon name={item.icon} size="xs" />
-              <span>{item.label}</span>
-            </a>
+      {#if mobileOpen}
+        <div bind:this={mobileMenu} {...stylex.attrs(styles.mobileMenu)}>
+          {#each navSections as section}
+            <p {...stylex.attrs(styles.menuLabel)}>{section.label}</p>
+            {#each section.items as item}
+              {@const href = resolve(item.href)}
+              <a
+                {href}
+                onclick={() => (mobileOpen = false)}
+                {...stylex.attrs(
+                  shared.navLink,
+                  isActive(href) && shared.navLinkActive,
+                  styles.menuLinkBlock,
+                  styles.menuLinkIndent,
+                )}
+              >
+                <Icon name={item.icon} size="xs" />
+                <span>{item.label}</span>
+              </a>
+            {/each}
           {/each}
-        {/each}
-        <a
-          href={resolve(quiz.href)}
-          onclick={() => (mobileOpen = false)}
-          {...stylex.attrs(
-            shared.navLink,
-            isActive(resolve(quiz.href)) && shared.navLinkActive,
-            styles.menuLinkMt,
-            styles.menuLinkBlock,
-          )}
-        >
-          <Icon name={quiz.icon} size="xs" />
-          <span>{quiz.label}</span>
-        </a>
 
-        <SpriteToggle mobile onclick={() => (mobileOpen = false)} />
+          <SpriteToggle mobile onclick={() => (mobileOpen = false)} />
 
-        <p {...stylex.attrs(styles.shortcuts)}>
-          Shortcuts: <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
-          <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> palette ·
-          <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random
-        </p>
-      </div>
-    {/if}
-  </header>
+          <p {...stylex.attrs(styles.shortcuts)}>
+            <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
+            <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> quick jump ·
+            <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random
+          </p>
+        </div>
+      {/if}
+    </header>
 
-  <main {...stylex.attrs(styles.main)}>
-    <LoadingBar />
-    {@render children()}
-  </main>
+    <main {...stylex.attrs(styles.main)}>
+      <LoadingBar />
+      {@render children()}
+    </main>
 
-  {#if showTop}
-    <button
-      onclick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-      {...stylex.attrs(styles.toTop)}
-      aria-label="Back to top"
-      title="Back to top"
-    >
-      <svg
-        viewBox="0 0 24 24"
-        {...stylex.attrs(styles.icon)}
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2.5"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M12 19V5"></path>
-        <path d="m5 12 7-7 7 7"></path>
-      </svg>
-    </button>
-  {/if}
-
-  <footer {...stylex.attrs(styles.footer)}>
-    <p>
-      Credit to PokeAPI · Pokémon and Pokémon character names are trademarks of
-      Nintendo · Press <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
-      <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> palette ·
-      <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random ·
+    {#if showTop}
       <button
-        type="button"
-        onclick={() => (paletteOpen = true)}
-        {...stylex.attrs(styles.footerAction)}
+        onclick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        {...stylex.attrs(styles.toTop)}
+        aria-label="Back to top"
+        title="Back to top"
       >
-        <Icon name="database" size="xs" />
-        Backup / Restore
+        <svg
+          viewBox="0 0 24 24"
+          {...stylex.attrs(styles.icon)}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.5"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M12 19V5"></path>
+          <path d="m5 12 7-7 7 7"></path>
+        </svg>
       </button>
-    </p>
-  </footer>
+    {/if}
 
+    <footer {...stylex.attrs(styles.footer)}>
+      <p>
+        Credit to PokeAPI · Pokémon and Pokémon character names are trademarks
+        of Nintendo · <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
+        <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> quick jump ·
+        <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random ·
+        <button
+          type="button"
+          onclick={() => (paletteOpen = true)}
+          {...stylex.attrs(styles.footerAction)}
+        >
+          <Icon name="database" size="xs" />
+          Backup / Restore
+        </button>
+      </p>
+    </footer>
+  </div>
+
+  <TeamDock {railCollapsed} />
   <CommandPalette bind:open={paletteOpen} onToggleTheme={toggleTheme} />
 </div>

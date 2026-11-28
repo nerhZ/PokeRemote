@@ -3,22 +3,26 @@
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
   import { onMount, untrack } from "svelte";
-  import { getAllPokemonSummaries } from "#lib/api.js";
+  import {
+    getAllPokemonSummaries,
+    type CachedPokemonSummary,
+  } from "#lib/api.js";
   import { gotoRandomPokemon } from "#lib/navigation.js";
   import { pageUrlSync } from "#lib/url-state.js";
   import { spriteMode } from "#lib/sprite-mode.svelte.js";
+  import { teamDock } from "#lib/team-dock.svelte.js";
   import {
     TYPE_COLORS,
     GEN_RANGES,
     GEN_COLORS,
     ALL_TYPES,
     TOTAL_SPECIES,
-    TOTAL_POKEMON,
     formLabel,
     formatName,
     formatId,
     getGeneration,
     generationShortLabel,
+    spriteUrl,
     tokenMatch,
     typeColor,
   } from "#lib/pokemon-types.js";
@@ -36,12 +40,12 @@
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import FilterChip from "#lib/components/FilterChip.svelte";
   import Popover from "#lib/components/Popover.svelte";
+  import QuickInspector from "#lib/components/QuickInspector.svelte";
   import Icon from "#lib/components/Icon.svelte";
-  import { onCollapseFinished } from "#lib/search-anim.js";
   import { dynamic } from "../lib/styles/dynamic.stylex";
   import { styles } from "./home.styles";
 
-  let allPokemon = $state<any[]>([]);
+  let allPokemon = $state<CachedPokemonSummary[]>([]);
   let loadProgress = $state({ done: 0, total: 0 });
   let loadPhase = $state<"idle" | "loading" | "ready" | "error">("idle");
   let error = $state<string | undefined>(undefined);
@@ -49,64 +53,43 @@
   let activeTypes = $state<string[]>([]);
   let activeGens = $state<string[]>([]);
   let sortBy = $state("id-asc");
-  let compactMode = $state(false);
+  let viewMode = $state<"grid" | "compact" | "table">("grid");
   let filtersOpen = $state(false);
   let favorites = $state<FavEntry[]>([]);
   let recent = $state<ReturnType<typeof getRecent>>([]);
   let showFavoritesOnly = $state(false);
   let special = $state<"legendary" | "mythical" | "">("");
   let expandedId = $state<number | null>(null);
+  let inspectingName = $state<string | null>(null);
 
   const sync = pageUrlSync("/");
 
   onMount(() => {
     favorites = getFavorites();
     recent = getRecent();
-    loadPhase = "loading"; // show the spinner, not the empty state, while waiting
+    filtersOpen = matchMedia("(min-width: 1280px)").matches;
+    loadPhase = "loading";
 
-    // Kick the catalog fetch off immediately. The network is async, so it
-    // costs the header's collapse animation nothing. Only the apply (parsing
-    // the result and rendering the grid) is deferred until the collapse
-    // finishes, since that synchronous chunk is what would freeze it.
-    let started = false;
-    const begin = () => {
-      if (started) return;
-      started = true;
-      const load = getAllPokemonSummaries((done, total) => {
-        loadProgress = { done, total };
+    let cancelled = false;
+    getAllPokemonSummaries((done, total) => {
+      if (!cancelled) loadProgress = { done, total };
+    })
+      .then(({ data }) => {
+        if (cancelled) return;
+        allPokemon = data;
+        loadPhase = "ready";
+      })
+      .catch((e: any) => {
+        if (cancelled) return;
+        error = e.message || "Failed to load Pokémon";
+        loadPhase = "error";
       });
-      let applied = false;
-      const apply = () => {
-        if (applied) return;
-        applied = true;
-        load
-          .then(({ data }) => {
-            allPokemon = data;
-            loadPhase = "ready";
-          })
-          .catch((e: any) => {
-            error = e.message || "Failed to load Pokémon";
-            loadPhase = "error";
-          });
-      };
 
-      const unsub = onCollapseFinished(apply);
-      const fallback = setTimeout(apply, 2500); // safety net
-      return () => {
-        unsub();
-        clearTimeout(fallback);
-      };
+    return () => {
+      cancelled = true;
     };
-
-    return begin();
   });
 
-  // Arrival-only reset: wipe in-page-only state (search, favorites mode) when
-  // arriving at a bare home URL. `isHome` is a derived boolean so this effect
-  // only re-runs when the pathname crosses the home boundary. `page.url` is
-  // replaced on *every* navigation (including search-param-only changes), so
-  // reading it directly here would wipe the search whenever the query params
-  // change in-page (e.g. clearing a type chip).
   const isHome = $derived(page.url.pathname === resolve("/"));
   $effect(() => {
     if (!isHome) return;
@@ -158,7 +141,6 @@
     sync.pushMerged(params, next.length ? [] : ["type"]);
   }
 
-  /** Sync the generation filters into the URL (short labels, e.g. `?gen=I,III`). */
   function setGens(next: string[]) {
     activeGens = next;
     lastGenParam = next.map(generationShortLabel).join(",");
@@ -169,7 +151,6 @@
     sync.pushMerged(params, next.length ? [] : ["gen"]);
   }
 
-  /** Sync the legendary/mythical filter into the URL (`?special=legendary`). */
   function setSpecial(next: "legendary" | "mythical" | "") {
     special = next;
     const params = new URLSearchParams();
@@ -192,12 +173,12 @@
   }
 
   function toggleForms(e: MouseEvent, id: number) {
-    // The toggle sits inside the card link; don't navigate.
     e.preventDefault();
+    e.stopPropagation();
     expandedId = expandedId === id ? null : id;
   }
 
-  function onFav(e: MouseEvent, p: any) {
+  function onFav(e: MouseEvent, p: CachedPokemonSummary) {
     e.preventDefault();
     e.stopPropagation();
     favorites = toggleFavorite({
@@ -208,8 +189,20 @@
     });
   }
 
+  function onDock(e: MouseEvent, p: CachedPokemonSummary) {
+    e.preventDefault();
+    e.stopPropagation();
+    teamDock.toggle({ id: p.id, name: p.name, types: p.types });
+  }
+
+  function onInspect(e: MouseEvent, name: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    inspectingName = name;
+  }
+
   function applyFilters(
-    list: any[],
+    list: CachedPokemonSummary[],
     opts: {
       types?: string[];
       gens?: string[];
@@ -217,16 +210,16 @@
       favs?: boolean;
       special?: "legendary" | "mythical" | "";
     },
-  ): any[] {
-    const { types, gens, search, favs, special } = opts;
+  ): CachedPokemonSummary[] {
+    const { types, gens, search, favs, special: sp } = opts;
     let result = list;
     if (favs) {
       const favIds = new Set(favorites.map((f) => f.id));
       result = result.filter((p) => favIds.has(p.id));
     }
-    if (special === "legendary") {
+    if (sp === "legendary") {
       result = result.filter((p) => p.is_legendary);
-    } else if (special === "mythical") {
+    } else if (sp === "mythical") {
       result = result.filter((p) => p.is_mythical);
     }
     if (types && types.length > 0) {
@@ -241,14 +234,13 @@
           search,
           p.name,
           p.id,
-          (p.forms || []).map((f: any) => f.name),
+          (p.forms || []).map((f) => f.name),
         ),
       );
     }
     return result;
   }
 
-  /** Types that can still produce results alongside the current filter combination. */
   let possibleTypes = $derived.by(() => {
     const avail = new Set<string>();
     for (const p of applyFilters(allPokemon, {
@@ -263,7 +255,6 @@
     return avail;
   });
 
-  /** Generations that can still produce results alongside the current filter combination. */
   let possibleGens = $derived.by(() => {
     const avail = new Set<string>();
     for (const p of applyFilters(allPokemon, {
@@ -277,8 +268,6 @@
     return avail;
   });
 
-  /** Type chip counts for the other active filters: an active type counts
-      within the current selection, an inactive one as if it were added. */
   let typeCounts = $derived.by(() => {
     const counts: Record<string, number> = {};
     if (loadPhase !== "ready") return counts;
@@ -294,7 +283,6 @@
     return counts;
   });
 
-  /** Generation chip counts, with the other filters applied. */
   let genCounts = $derived.by(() => {
     const counts: Record<string, number> = {};
     if (loadPhase !== "ready") return counts;
@@ -310,7 +298,6 @@
     return counts;
   });
 
-  /** Special chip counts, with the other filters applied. */
   let specialCounts = $derived.by(() => {
     const counts: Record<string, number> = {};
     if (loadPhase !== "ready") return counts;
@@ -325,6 +312,10 @@
     }
     return counts;
   });
+
+  function statAt(p: CachedPokemonSummary, idx: number): number {
+    return p.stats?.[idx] ?? 0;
+  }
 
   let filtered = $derived.by(() => {
     const result = applyFilters(allPokemon, {
@@ -345,6 +336,18 @@
       sorted.sort((a, b) => (b.bst ?? 0) - (a.bst ?? 0) || a.id - b.id);
     else if (sortBy === "bst-asc")
       sorted.sort((a, b) => (a.bst ?? 0) - (b.bst ?? 0) || a.id - b.id);
+    else if (sortBy === "hp-desc")
+      sorted.sort((a, b) => statAt(b, 0) - statAt(a, 0) || a.id - b.id);
+    else if (sortBy === "atk-desc")
+      sorted.sort((a, b) => statAt(b, 1) - statAt(a, 1) || a.id - b.id);
+    else if (sortBy === "def-desc")
+      sorted.sort((a, b) => statAt(b, 2) - statAt(a, 2) || a.id - b.id);
+    else if (sortBy === "spa-desc")
+      sorted.sort((a, b) => statAt(b, 3) - statAt(a, 3) || a.id - b.id);
+    else if (sortBy === "spd-desc")
+      sorted.sort((a, b) => statAt(b, 4) - statAt(a, 4) || a.id - b.id);
+    else if (sortBy === "spe-desc")
+      sorted.sort((a, b) => statAt(b, 5) - statAt(a, 5) || a.id - b.id);
     return sorted;
   });
 
@@ -355,16 +358,8 @@
       (showFavoritesOnly ? 1 : 0),
   );
 
-  /** True when anything is narrowing the grid. */
-  let canReset = $derived(
-    searchQuery !== "" ||
-      activeTypes.length > 0 ||
-      activeGens.length > 0 ||
-      special !== "" ||
-      showFavoritesOnly,
-  );
+  let canReset = $derived(searchQuery !== "" || activeFilterCount > 0);
 
-  /** Clear the search box, every chip filter, and favorites-only mode. */
   function resetFilters() {
     searchQuery = "";
     showFavoritesOnly = false;
@@ -377,76 +372,147 @@
     sync.clearPageState();
     sync.push(new URLSearchParams());
   }
+
+  function statHeatColor(val: number): string {
+    if (val >= 120) return "#22c55e";
+    if (val >= 90) return "#84cc16";
+    if (val >= 65) return "#f59e0b";
+    return "#ef4444";
+  }
 </script>
 
 <div {...stylex.attrs(styles.root)}>
-  <div {...stylex.attrs(styles.glowLayer)} aria-hidden="true">
-    <div {...stylex.attrs(styles.glowRed)}></div>
-    <div {...stylex.attrs(styles.glowAccent)}></div>
-  </div>
-
   <div {...stylex.attrs(styles.container)}>
-    <div {...stylex.attrs(styles.hero)}>
-      <div {...stylex.attrs(styles.statsBadge)}>
-        <span {...stylex.attrs(styles.pulseDot)}></span>
-        {allPokemon.length || TOTAL_SPECIES} species · {TOTAL_POKEMON} forms · {favorites.length}
-        favorites
-      </div>
-      <h1 {...stylex.attrs(styles.heroTitle)}>
-        Explore the
-        <span {...stylex.attrs(styles.heroGradient)}>Pokémon World</span>
-      </h1>
-      <p {...stylex.attrs(styles.heroText)}>
-        Filter by type & generation · tools for compare, teams & damage · press <kbd
-          {...stylex.attrs(shared.kbd, styles.heroKbd)}>R</kbd
-        > for random
-      </p>
-      <div {...stylex.attrs(styles.heroActions)}>
-        <button
-          onclick={gotoRandomPokemon}
-          {...stylex.attrs(styles.heroBtn, styles.heroBtnMuted)}
+    <!-- Compact Hardware Command Bar -->
+    <div {...stylex.attrs(styles.commandBar)}>
+      <div {...stylex.attrs(styles.telemetry)}>
+        <span {...stylex.attrs(styles.led)}></span>
+        <span
+          >DEX // {filtered.length}/{allPokemon.length || TOTAL_SPECIES}</span
         >
-          <svg
-            {...stylex.attrs(styles.heroIcon)}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path
-              d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.8-1.1 2-1.7 3.3-1.7H22"
-            ></path>
-            <path d="m18 2 4 4-4 4"></path>
-            <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2"></path>
-            <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8"></path>
-            <path d="m18 14 4 4-4 4"></path>
-          </svg>
-          Random Pokémon
-        </button>
+      </div>
+
+      <div {...stylex.attrs(styles.searchWrap)}>
+        <div {...stylex.attrs(styles.searchIconWrap)}>
+          <Icon name="search" size="xs" />
+        </div>
+        <input
+          data-global-search
+          type="search"
+          placeholder="Search Pokémon name, form, or #..."
+          aria-label="Search Pokémon by name or number"
+          bind:value={searchQuery}
+          {...stylex.attrs(styles.searchInput)}
+        />
+      </div>
+
+      <div {...stylex.attrs(styles.controlsGroup)}>
         <button
+          type="button"
+          onclick={() => (filtersOpen = !filtersOpen)}
+          {...stylex.attrs(
+            styles.controlBtn,
+            filtersOpen && styles.controlBtnActive,
+          )}
+        >
+          <Icon name="sidebar" size="xs" />
+          <span>Filters</span>
+          {#if activeFilterCount > 0}
+            <span {...stylex.attrs(styles.filterBadgeCount)}
+              >{activeFilterCount}</span
+            >
+          {/if}
+        </button>
+
+        <button
+          type="button"
           onclick={() => (showFavoritesOnly = !showFavoritesOnly)}
           {...stylex.attrs(
-            styles.heroBtn,
-            showFavoritesOnly ? styles.heroBtnActive : styles.heroBtnOutline,
+            styles.controlBtn,
+            showFavoritesOnly && styles.favActiveBtn,
           )}
-          >★ Favorites {favorites.length ? `(${favorites.length})` : ""}</button
         >
+          <Icon name={showFavoritesOnly ? "star-filled" : "star"} size="xs" />
+          <span>{favorites.length || ""}</span>
+        </button>
+
+        <select
+          bind:value={sortBy}
+          aria-label="Sort Pokémon"
+          {...stylex.attrs(styles.sortSelect)}
+        >
+          <option value="id-asc">Dex # ↑</option>
+          <option value="id-desc">Dex # ↓</option>
+          <option value="name-asc">Name A–Z</option>
+          <option value="name-desc">Name Z–A</option>
+          <option value="bst-desc">BST ↓</option>
+          <option value="bst-asc">BST ↑</option>
+          <option value="hp-desc">HP ↓</option>
+          <option value="atk-desc">Attack ↓</option>
+          <option value="def-desc">Defense ↓</option>
+          <option value="spa-desc">Sp. Atk ↓</option>
+          <option value="spd-desc">Sp. Def ↓</option>
+          <option value="spe-desc">Speed ↓</option>
+        </select>
+
+        <div
+          {...stylex.attrs(styles.viewSwitcher)}
+          role="group"
+          aria-label="View mode"
+        >
+          <button
+            type="button"
+            onclick={() => (viewMode = "grid")}
+            title="Card grid"
+            aria-label="Card grid"
+            {...stylex.attrs(
+              styles.viewBtn,
+              viewMode === "grid" && styles.viewBtnActive,
+            )}
+          >
+            <Icon name="layout-grid" size="xs" />
+          </button>
+          <button
+            type="button"
+            onclick={() => (viewMode = "compact")}
+            title="Compact grid"
+            aria-label="Compact grid"
+            {...stylex.attrs(
+              styles.viewBtn,
+              viewMode === "compact" && styles.viewBtnActive,
+            )}
+          >
+            <Icon name="grid" size="xs" />
+          </button>
+          <button
+            type="button"
+            onclick={() => (viewMode = "table")}
+            title="Stats table"
+            aria-label="Stats table"
+            {...stylex.attrs(
+              styles.viewBtn,
+              viewMode === "table" && styles.viewBtnActive,
+            )}
+          >
+            <Icon name="table" size="xs" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onclick={gotoRandomPokemon}
+          title="Random Pokémon (R)"
+          aria-label="Random Pokémon"
+          {...stylex.attrs(styles.controlBtn)}
+        >
+          <Icon name="shuffle" size="xs" />
+        </button>
       </div>
     </div>
 
     {#if recent.length > 0 && !showFavoritesOnly}
       <div {...stylex.attrs(styles.recentSection)}>
-        <div {...stylex.attrs(styles.recentHeader)}>
-          <h2 {...stylex.attrs(styles.recentTitle)}>Recently viewed</h2>
-          <button
-            type="button"
-            onclick={() => (recent = clearRecent())}
-            {...stylex.attrs(styles.recentClear)}>Clear</button
-          >
-        </div>
+        <span {...stylex.attrs(styles.recentTitle)}>Recent</span>
         <div {...stylex.attrs(styles.recentRow)}>
           {#each recent as r}
             <a
@@ -465,358 +531,458 @@
             </a>
           {/each}
         </div>
+        <button
+          type="button"
+          onclick={() => (recent = clearRecent())}
+          {...stylex.attrs(styles.recentClear)}>Clear</button
+        >
       </div>
     {/if}
 
-    <div {...stylex.attrs(styles.filterBar)}>
-      <div {...stylex.attrs(styles.filterInner)}>
-        <div {...stylex.attrs(styles.searchWrap)}>
-          <div {...stylex.attrs(styles.searchIconWrap)}>
-            <svg
-              {...stylex.attrs(styles.searchIcon)}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              ><path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-              ></path>
-            </svg>
-          </div>
-          <input
-            data-global-search
-            type="search"
-            placeholder="Search name or #..."
-            aria-label="Search Pokémon by name or number"
-            bind:value={searchQuery}
-            {...stylex.attrs(styles.searchInput)}
-          />
-        </div>
-        <div {...stylex.attrs(styles.filterControls)}>
-          <button
-            onclick={() => (filtersOpen = !filtersOpen)}
-            {...stylex.attrs(styles.filtersToggle)}
-          >
-            <span>Filters</span>
-            {#if activeFilterCount > 0}
-              <span {...stylex.attrs(styles.filterBadgeCount)}
-                >{activeFilterCount}</span
-              >
-            {/if}
-            <span>{filtersOpen ? "▴" : "▾"}</span>
-          </button>
-          <span {...stylex.attrs(styles.resultCount)}
-            >{filtered.length} results</span
-          >
-          <select
-            bind:value={sortBy}
-            aria-label="Sort Pokémon"
-            {...stylex.attrs(styles.sortSelect)}
-          >
-            <option value="id-asc">ID ↑</option>
-            <option value="id-desc">ID ↓</option>
-            <option value="name-asc">Name A-Z</option>
-            <option value="name-desc">Name Z-A</option>
-            <option value="bst-desc">BST High → Low</option>
-            <option value="bst-asc">BST Low → High</option>
-          </select>
-          <button
-            type="button"
-            onclick={() => (compactMode = !compactMode)}
-            aria-label={compactMode
-              ? "Switch to regular grid"
-              : "Switch to compact grid"}
-            title={compactMode ? "Regular grid" : "Compact grid"}
-            {...stylex.attrs(
-              styles.densityBtn,
-              compactMode && styles.densityBtnActive,
-            )}
-          >
-            <Icon name={compactMode ? "layout-grid" : "list"} size="xs" />
-          </button>
-        </div>
-        <p {...stylex.attrs(styles.filterHint)}>
-          Click to toggle · types narrow by AND, gens broaden by OR
-        </p>
-        <button
-          onclick={resetFilters}
-          disabled={!canReset}
-          {...stylex.attrs(
-            styles.resetFilters,
-            canReset ? styles.resetFiltersEnabled : styles.resetFiltersDisabled,
-          )}
-        >
-          Reset filters
-        </button>
-      </div>
-      <div
+    <div {...stylex.attrs(styles.workspace)}>
+      <!-- Collapsible Left Filter Sidebar -->
+      <aside
+        aria-label="Pokédex filters"
         {...stylex.attrs(
-          styles.filterRows,
-          !filtersOpen && styles.filterRowsCollapsed,
+          styles.filterSidebar,
+          !filtersOpen && styles.filterSidebarHidden,
         )}
       >
-        <div {...stylex.attrs(styles.chipRow)}>
-          <FilterChip
-            label="All types"
-            active={activeTypes.length === 0}
-            variant="inverted"
-            onclick={() => setTypes([])}
-          />
-          {#each ALL_TYPES as t}
+        <div {...stylex.attrs(styles.filterHeader)}>
+          <span {...stylex.attrs(styles.filterHeaderTitle)}>Filters</span>
+          <button
+            type="button"
+            onclick={resetFilters}
+            disabled={!canReset}
+            {...stylex.attrs(styles.resetFilters)}>Reset all</button
+          >
+        </div>
+
+        <div {...stylex.attrs(styles.filterGroup)}>
+          <span {...stylex.attrs(styles.filterGroupLabel)}>Types · AND</span>
+          <div {...stylex.attrs(styles.chipRow)}>
             <FilterChip
-              label={t}
-              active={activeTypes.includes(t)}
-              variant="color"
-              color={TYPE_COLORS[t]}
-              count={typeCounts[t]}
-              disabled={loadPhase === "ready" &&
-                !activeTypes.includes(t) &&
-                !possibleTypes.has(t)}
-              onclick={() => toggleType(t)}
+              label="All"
+              active={activeTypes.length === 0}
+              variant="inverted"
+              onclick={() => setTypes([])}
             />
-          {/each}
+            {#each ALL_TYPES as t}
+              <FilterChip
+                label={t}
+                active={activeTypes.includes(t)}
+                variant="color"
+                color={TYPE_COLORS[t]}
+                count={typeCounts[t]}
+                disabled={loadPhase === "ready" &&
+                  !activeTypes.includes(t) &&
+                  !possibleTypes.has(t)}
+                onclick={() => toggleType(t)}
+              />
+            {/each}
+          </div>
         </div>
-        <div {...stylex.attrs(styles.chipRow)}>
-          <FilterChip
-            label="All gens"
-            active={activeGens.length === 0}
-            variant="inverted"
-            onclick={() => {
-              setGens([]);
-            }}
-          />
-          {#each GEN_RANGES as gen}
-            {@const label = gen.label}
+
+        <div {...stylex.attrs(styles.filterGroup)}>
+          <span {...stylex.attrs(styles.filterGroupLabel)}>Generation · OR</span
+          >
+          <div {...stylex.attrs(styles.chipRow)}>
             <FilterChip
-              label={generationShortLabel(label)}
-              active={activeGens.includes(label)}
-              variant="color"
-              color={GEN_COLORS[generationShortLabel(label)]}
-              count={genCounts[label]}
-              disabled={loadPhase === "ready" &&
-                !activeGens.includes(label) &&
-                !possibleGens.has(label)}
-              onclick={() => {
-                setGens(
-                  activeGens.includes(label)
-                    ? activeGens.filter((x) => x !== label)
-                    : [...activeGens, label],
-                );
-              }}
+              label="All"
+              active={activeGens.length === 0}
+              variant="inverted"
+              onclick={() => setGens([])}
             />
-          {/each}
+            {#each GEN_RANGES as gen}
+              {@const label = gen.label}
+              <FilterChip
+                label={generationShortLabel(label)}
+                active={activeGens.includes(label)}
+                variant="color"
+                color={GEN_COLORS[generationShortLabel(label)]}
+                count={genCounts[label]}
+                disabled={loadPhase === "ready" &&
+                  !activeGens.includes(label) &&
+                  !possibleGens.has(label)}
+                onclick={() => {
+                  setGens(
+                    activeGens.includes(label)
+                      ? activeGens.filter((x) => x !== label)
+                      : [...activeGens, label],
+                  );
+                }}
+              />
+            {/each}
+          </div>
         </div>
-        <div {...stylex.attrs(styles.chipRow)}>
-          <FilterChip
-            label="All"
-            active={special === ""}
-            variant="inverted"
-            onclick={() => setSpecial("")}
-          />
-          <FilterChip
-            label="Legendary"
-            active={special === "legendary"}
-            variant="legendary"
-            count={specialCounts["legendary"]}
-            disabled={loadPhase === "ready" &&
-              (specialCounts["legendary"] ?? 0) === 0}
-            onclick={() =>
-              setSpecial(special === "legendary" ? "" : "legendary")}
-          />
-          <FilterChip
-            label="Mythical"
-            active={special === "mythical"}
-            variant="mythical"
-            count={specialCounts["mythical"]}
-            disabled={loadPhase === "ready" &&
-              (specialCounts["mythical"] ?? 0) === 0}
-            onclick={() => setSpecial(special === "mythical" ? "" : "mythical")}
-          />
+
+        <div {...stylex.attrs(styles.filterGroup)}>
+          <span {...stylex.attrs(styles.filterGroupLabel)}>Tier</span>
+          <div {...stylex.attrs(styles.chipRow)}>
+            <FilterChip
+              label="All"
+              active={special === ""}
+              variant="inverted"
+              onclick={() => setSpecial("")}
+            />
+            <FilterChip
+              label="Legendary"
+              active={special === "legendary"}
+              variant="legendary"
+              count={specialCounts["legendary"]}
+              disabled={loadPhase === "ready" &&
+                (specialCounts["legendary"] ?? 0) === 0}
+              onclick={() =>
+                setSpecial(special === "legendary" ? "" : "legendary")}
+            />
+            <FilterChip
+              label="Mythical"
+              active={special === "mythical"}
+              variant="mythical"
+              count={specialCounts["mythical"]}
+              disabled={loadPhase === "ready" &&
+                (specialCounts["mythical"] ?? 0) === 0}
+              onclick={() =>
+                setSpecial(special === "mythical" ? "" : "mythical")}
+            />
+          </div>
         </div>
+      </aside>
+
+      <!-- Main Pokédex Content Area -->
+      <div {...stylex.attrs(styles.contentArea)}>
+        {#if loadPhase === "loading"}
+          <LoadProgress
+            done={loadProgress.done}
+            total={loadProgress.total}
+            noun="species"
+          >
+            <p {...stylex.attrs(styles.loadingText)}>Loading Pokédex...</p>
+          </LoadProgress>
+        {:else if loadPhase === "error"}
+          <EmptyState
+            title="Failed to load Pokémon"
+            subtitle={error}
+            actionLabel="Try again"
+            onaction={() => window.location.reload()}
+          />
+        {:else if filtered.length === 0}
+          <EmptyState
+            title="No Pokémon found"
+            subtitle="Try adjusting your search, type, generation, or favorites filter."
+            actionLabel="Reset filters"
+            onaction={resetFilters}
+          />
+        {:else if viewMode === "table"}
+          <div {...stylex.attrs(styles.tableWrap)}>
+            <table {...stylex.attrs(styles.table)}>
+              <thead>
+                <tr>
+                  <th {...stylex.attrs(styles.th)}>
+                    <button
+                      type="button"
+                      onclick={() =>
+                        (sortBy = sortBy === "id-asc" ? "id-desc" : "id-asc")}
+                      {...stylex.attrs(styles.thBtn)}>#</button
+                    >
+                  </th>
+                  <th {...stylex.attrs(styles.th)}>
+                    <button
+                      type="button"
+                      onclick={() =>
+                        (sortBy =
+                          sortBy === "name-asc" ? "name-desc" : "name-asc")}
+                      {...stylex.attrs(styles.thBtn)}>Pokémon</button
+                    >
+                  </th>
+                  <th {...stylex.attrs(styles.th)}>Types</th>
+                  {#each [{ label: "HP", key: "hp-desc" }, { label: "ATK", key: "atk-desc" }, { label: "DEF", key: "def-desc" }, { label: "SPA", key: "spa-desc" }, { label: "SPD", key: "spd-desc" }, { label: "SPE", key: "spe-desc" }, { label: "BST", key: "bst-desc" }] as col}
+                    <th {...stylex.attrs(styles.th, styles.thNum)}>
+                      <button
+                        type="button"
+                        onclick={() => (sortBy = col.key)}
+                        {...stylex.attrs(styles.thBtn)}>{col.label}</button
+                      >
+                    </th>
+                  {/each}
+                  <th {...stylex.attrs(styles.th, styles.thNum)}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each filtered as p (p.id)}
+                  {@const inDock = teamDock.has(p.id)}
+                  <tr {...stylex.attrs(styles.tr)}>
+                    <td {...stylex.attrs(styles.td, styles.tdMono)}>
+                      {formatId(p.id)}
+                    </td>
+                    <td {...stylex.attrs(styles.td)}>
+                      <a
+                        href={resolve(`pokemon/${p.name}`)}
+                        {...stylex.attrs(styles.tablePokeLink)}
+                      >
+                        <PokemonImage
+                          src={spriteUrl(p.id)}
+                          id={p.id}
+                          alt={p.name}
+                          sx={styles.tableSprite}
+                        />
+                        <span>{formatName(p.name)}</span>
+                      </a>
+                    </td>
+                    <td {...stylex.attrs(styles.td)}>
+                      <div {...stylex.attrs(styles.typeRow)}>
+                        {#each p.types as t}
+                          <TypeBadge type={t} size="xs" link={false} />
+                        {/each}
+                      </div>
+                    </td>
+                    {#each [0, 1, 2, 3, 4, 5] as si}
+                      {@const val = statAt(p, si)}
+                      <td
+                        {...stylex.attrs(
+                          styles.td,
+                          styles.tdMono,
+                          dynamic.color(statHeatColor(val)),
+                        )}>{val}</td
+                      >
+                    {/each}
+                    <td {...stylex.attrs(styles.td, styles.tdBst)}>{p.bst}</td>
+                    <td {...stylex.attrs(styles.td)}>
+                      <div {...stylex.attrs(styles.tableActions)}>
+                        <button
+                          type="button"
+                          onclick={(e) => onInspect(e, p.name)}
+                          title="Quick inspect"
+                          aria-label={`Quick inspect ${formatName(p.name)}`}
+                          {...stylex.attrs(styles.cardIconBtn)}
+                        >
+                          <Icon name="eye" size="xs" />
+                        </button>
+                        <button
+                          type="button"
+                          onclick={(e) => onDock(e, p)}
+                          title={inDock
+                            ? "Remove from Team Dock"
+                            : "Add to Team Dock"}
+                          aria-label={inDock
+                            ? "Remove from Team Dock"
+                            : "Add to Team Dock"}
+                          {...stylex.attrs(
+                            styles.cardIconBtn,
+                            inDock && styles.dockActive,
+                          )}
+                        >
+                          <Icon name={inDock ? "check" : "plus"} size="xs" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {:else}
+          <div
+            {...stylex.attrs(
+              styles.grid,
+              viewMode === "compact" && styles.gridCompact,
+            )}
+          >
+            {#each filtered as p, i (p.id)}
+              {@const primaryColor = typeColor(p.types)}
+              {@const fav = favorites.some((f) => f.id === p.id)}
+              {@const inDock = teamDock.has(p.id)}
+              {@const forms = p.forms || []}
+              {@const hasForms = (p.form_count ?? forms.length) > 1}
+              <Popover
+                open={hasForms && expandedId === p.id}
+                onClose={() => (expandedId = null)}
+                panelSx={styles.formsPanel}
+              >
+                {#snippet trigger()}
+                  <a
+                    href={resolve(`pokemon/${p.name}`)}
+                    {...stylex.attrs(
+                      shared.pokeCard,
+                      shared.cardEnter,
+                      stylex.defaultMarker(),
+                      dynamic.animationDelay(`${Math.min(i, 12) * 25}ms`),
+                    )}
+                  >
+                    <div
+                      {...stylex.attrs(
+                        styles.cardImageWrap,
+                        viewMode === "compact" && styles.cardImageWrapCompact,
+                      )}
+                    >
+                      <div
+                        {...stylex.attrs(
+                          styles.cardGlow,
+                          dynamic.background(
+                            `radial-gradient(circle at 50% 68%, ${primaryColor}22 0%, transparent 65%)`,
+                          ),
+                        )}
+                      ></div>
+                      <PokemonImage
+                        src={p.image}
+                        id={p.id}
+                        alt={p.name}
+                        sx={[
+                          styles.cardImage,
+                          spriteMode.active
+                            ? styles.cardImageActive
+                            : styles.cardImageFit,
+                        ]}
+                      />
+                      <span
+                        {...stylex.attrs(
+                          styles.idBadge,
+                          dynamic.color(primaryColor),
+                        )}>{formatId(p.id)}</span
+                      >
+                      <div {...stylex.attrs(styles.cardActionCol)}>
+                        <button
+                          type="button"
+                          onclick={(e) => onFav(e, p)}
+                          {...stylex.attrs(
+                            styles.cardIconBtn,
+                            fav && styles.favActive,
+                          )}
+                          aria-label={fav ? "Remove favorite" : "Add favorite"}
+                          title={fav ? "Remove favorite" : "Add favorite"}
+                        >
+                          <Icon name={fav ? "star-filled" : "star"} size="xs" />
+                        </button>
+                        <button
+                          type="button"
+                          onclick={(e) => onInspect(e, p.name)}
+                          {...stylex.attrs(styles.cardIconBtn)}
+                          aria-label={`Quick inspect ${formatName(p.name)}`}
+                          title="Quick inspect"
+                        >
+                          <Icon name="eye" size="xs" />
+                        </button>
+                        <button
+                          type="button"
+                          onclick={(e) => onDock(e, p)}
+                          {...stylex.attrs(
+                            styles.cardIconBtn,
+                            inDock && styles.dockActive,
+                          )}
+                          aria-label={inDock
+                            ? "Remove from Team Dock"
+                            : "Add to Team Dock"}
+                          title={inDock
+                            ? "Remove from Team Dock"
+                            : "Add to Team Dock"}
+                        >
+                          <Icon name={inDock ? "check" : "plus"} size="xs" />
+                        </button>
+                      </div>
+                      {#if p.is_legendary}
+                        <span
+                          {...stylex.attrs(
+                            styles.specialPip,
+                            shared.legendaryBadge,
+                          )}>LEG</span
+                        >
+                      {:else if p.is_mythical}
+                        <span
+                          {...stylex.attrs(
+                            styles.specialPip,
+                            shared.mythicalBadge,
+                          )}>MYTH</span
+                        >
+                      {/if}
+                      {#if hasForms}
+                        <button
+                          type="button"
+                          onclick={(e) => toggleForms(e, p.id)}
+                          {...stylex.attrs(styles.formsBtn)}
+                          >{forms.length} forms {expandedId === p.id
+                            ? "▴"
+                            : "▾"}</button
+                        >
+                      {/if}
+                    </div>
+                    <div
+                      {...stylex.attrs(
+                        styles.cardBody,
+                        viewMode === "compact" && styles.cardBodyCompact,
+                      )}
+                    >
+                      <div {...stylex.attrs(styles.cardHeadRow)}>
+                        <h3 {...stylex.attrs(styles.cardName)}>
+                          {formatName(p.name)}
+                        </h3>
+                        {#if p.bst}
+                          <span {...stylex.attrs(styles.bstLabel)}>{p.bst}</span
+                          >
+                        {/if}
+                      </div>
+                      <div {...stylex.attrs(styles.typeRow)}>
+                        {#each p.types || [] as type}
+                          <TypeBadge
+                            {type}
+                            size="xs"
+                            focusable={false}
+                            link={false}
+                          />
+                        {/each}
+                        <span
+                          {...stylex.attrs(
+                            shared.grow,
+                            styles.genBadge,
+                            dynamic.background(`${primaryColor}2b`),
+                          )}>{generationShortLabel(getGeneration(p.id))}</span
+                        >
+                      </div>
+                    </div>
+                    <div
+                      {...stylex.attrs(
+                        shared.typeEdge,
+                        dynamic.background(
+                          `linear-gradient(90deg, ${primaryColor}, ${TYPE_COLORS[p.types?.[1]] || primaryColor})`,
+                        ),
+                      )}
+                    ></div>
+                  </a>
+                {/snippet}
+                {#snippet panel()}
+                  {#each forms as form}
+                    <a
+                      href={resolve(`pokemon/${form.name}`)}
+                      {...stylex.attrs(styles.formLink)}
+                    >
+                      <PokemonImage
+                        src={form.image}
+                        id={form.id}
+                        alt={form.name}
+                        sx={styles.formImage}
+                      />
+                      <div {...stylex.attrs(styles.formBody)}>
+                        <div {...stylex.attrs(styles.formName)}>
+                          {formLabel(form.name, p.name)}
+                        </div>
+                        <div {...stylex.attrs(styles.formMeta)}>
+                          {formatId(form.id)}{form.is_default
+                            ? " · default"
+                            : ""}
+                        </div>
+                      </div>
+                    </a>
+                  {/each}
+                {/snippet}
+              </Popover>
+            {/each}
+          </div>
+        {/if}
       </div>
     </div>
-
-    {#if loadPhase === "loading"}
-      <LoadProgress
-        done={loadProgress.done}
-        total={loadProgress.total}
-        noun="species"
-      >
-        <p {...stylex.attrs(styles.loadingText)}>Loading Pokédex...</p>
-      </LoadProgress>
-    {:else if loadPhase === "error"}
-      <EmptyState
-        title="Failed to load Pokémon"
-        subtitle={error}
-        actionLabel="Try again"
-        onaction={() => window.location.reload()}
-      />
-    {:else if filtered.length === 0}
-      <EmptyState
-        title="No Pokémon found"
-        subtitle="Try another filter, generation, or clear favorites mode"
-        actionLabel="Reset filters"
-        onaction={() => {
-          searchQuery = "";
-          setTypes([]);
-          setGens([]);
-          setSpecial("");
-          showFavoritesOnly = false;
-        }}
-      />
-    {:else}
-      <div {...stylex.attrs(styles.grid, compactMode && styles.gridCompact)}>
-        {#each filtered as p, i (p.id)}
-          {@const primaryColor = typeColor(p.types)}
-          {@const fav = favorites.some((f) => f.id === p.id)}
-          {@const forms = p.forms || []}
-          {@const hasForms = (p.form_count ?? forms.length) > 1}
-          <Popover
-            open={hasForms && expandedId === p.id}
-            onClose={() => (expandedId = null)}
-            panelSx={styles.formsPanel}
-          >
-            {#snippet trigger()}
-              <a
-                href={resolve(`pokemon/${p.name}`)}
-                {...stylex.attrs(
-                  shared.pokeCard,
-                  shared.cardEnter,
-                  stylex.defaultMarker(),
-                  dynamic.animationDelay(`${Math.min(i, 15) * 35}ms`),
-                )}
-              >
-                <div
-                  {...stylex.attrs(
-                    styles.cardImageWrap,
-                    compactMode && styles.cardImageWrapCompact,
-                  )}
-                >
-                  <div
-                    {...stylex.attrs(
-                      styles.cardGlow,
-                      dynamic.background(
-                        `radial-gradient(circle at 50% 70%, ${primaryColor}22 0%, transparent 65%)`,
-                      ),
-                    )}
-                  ></div>
-                  <PokemonImage
-                    src={p.image}
-                    id={p.id}
-                    alt={p.name}
-                    sx={[
-                      styles.cardImage,
-                      spriteMode.active
-                        ? styles.cardImageActive
-                        : styles.cardImageFit,
-                    ]}
-                  />
-                  <span
-                    {...stylex.attrs(
-                      styles.idBadge,
-                      dynamic.color(primaryColor),
-                    )}>{formatId(p.id)}</span
-                  >
-                  <button
-                    onclick={(e) => onFav(e, p)}
-                    {...stylex.attrs(
-                      styles.favBtn,
-                      fav ? styles.favActive : styles.favIdle,
-                    )}
-                    aria-label={fav ? "Remove favorite" : "Add favorite"}
-                    >★</button
-                  >
-                  {#if p.is_legendary}
-                    <span
-                      {...stylex.attrs(
-                        styles.specialPip,
-                        shared.legendaryBadge,
-                      )}>Leg</span
-                    >
-                  {:else if p.is_mythical}
-                    <span
-                      {...stylex.attrs(styles.specialPip, shared.mythicalBadge)}
-                      >Myth</span
-                    >
-                  {/if}
-                  {#if hasForms}
-                    <button
-                      onclick={(e) => toggleForms(e, p.id)}
-                      {...stylex.attrs(styles.formsBtn)}
-                      >{forms.length} forms {expandedId === p.id
-                        ? "▴"
-                        : "▾"}</button
-                    >
-                  {/if}
-                </div>
-                <div
-                  {...stylex.attrs(
-                    styles.cardBody,
-                    compactMode && styles.cardBodyCompact,
-                  )}
-                >
-                  <h3 {...stylex.attrs(styles.cardName)}>
-                    {formatName(p.name)}
-                  </h3>
-                  {#if (sortBy === "bst-desc" || sortBy === "bst-asc") && p.bst}
-                    <div {...stylex.attrs(styles.bstLabel)}>BST {p.bst}</div>
-                  {/if}
-                  <div {...stylex.attrs(styles.typeRow)}>
-                    {#each p.types || [] as type}
-                      <TypeBadge
-                        {type}
-                        size="xs"
-                        focusable={false}
-                        link={false}
-                      />
-                    {/each}
-                    <span
-                      {...stylex.attrs(
-                        shared.grow,
-                        styles.genBadge,
-                        dynamic.background(`${primaryColor}33`),
-                      )}>{generationShortLabel(getGeneration(p.id))}</span
-                    >
-                  </div>
-                </div>
-                <div
-                  {...stylex.attrs(
-                    shared.typeEdge,
-                    dynamic.background(
-                      `linear-gradient(90deg, ${primaryColor}, ${TYPE_COLORS[p.types?.[1]] || primaryColor})`,
-                    ),
-                  )}
-                ></div>
-              </a>
-            {/snippet}
-            {#snippet panel()}
-              {#each forms as form}
-                <a
-                  href={resolve(`pokemon/${form.name}`)}
-                  {...stylex.attrs(styles.formLink)}
-                >
-                  <PokemonImage
-                    src={form.image}
-                    id={form.id}
-                    alt={form.name}
-                    sx={styles.formImage}
-                  />
-                  <div {...stylex.attrs(styles.formBody)}>
-                    <div {...stylex.attrs(styles.formName)}>
-                      {formLabel(form.name, p.name)}
-                    </div>
-                    <div {...stylex.attrs(styles.formMeta)}>
-                      {formatId(form.id)}{form.is_default ? " · default" : ""}
-                    </div>
-                  </div>
-                </a>
-              {/each}
-            {/snippet}
-          </Popover>
-        {/each}
-      </div>
-    {/if}
   </div>
+
+  <QuickInspector
+    name={inspectingName}
+    onClose={() => (inspectingName = null)}
+  />
 </div>

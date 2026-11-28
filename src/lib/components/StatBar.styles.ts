@@ -7,23 +7,27 @@ export const styles = stylex.create({
     alignItems: "center",
   },
   label: {
+    fontFamily: tokens.fontMono,
     textAlign: "right",
     fontWeight: 700,
+    letterSpacing: "0.03em",
   },
   value: {
-    fontWeight: 900,
+    fontFamily: tokens.fontMono,
+    fontVariantNumeric: "tabular-nums",
+    fontWeight: 800,
   },
   bar: {
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: "0%",
     overflow: "hidden",
-    borderRadius: "9999px",
-    backgroundColor: tokens.surf6,
+    borderRadius: "0.25rem",
+    backgroundColor: tokens.surface2,
   },
   fill: {
     height: "100%",
-    borderRadius: "9999px",
+    borderRadius: "0.25rem",
   },
 });
 

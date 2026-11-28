@@ -1,7 +1,7 @@
 <!doctype html>
 <html
   lang="en"
-  style="margin: 0; padding: 0; background-color: #0d1117; min-height: 100%"
+  style="margin: 0; padding: 0; background-color: #0e0f12; min-height: 100%"
 >
   <head>
     <meta charset="utf-8" />
@@ -13,12 +13,12 @@
     />
     <link rel="apple-touch-icon" href="%sveltekit.assets%/favicon.svg" />
     <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
-    <meta name="theme-color" content="#0d1117" />
+    <meta name="theme-color" content="#0e0f12" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
     />
     <script>
       (function () {
@@ -27,7 +27,7 @@
           if (t !== "light" && t !== "dark") t = "dark";
           document.documentElement.dataset.theme = t;
           if (t === "light")
-            document.documentElement.style.backgroundColor = "#f0f3f9";
+            document.documentElement.style.backgroundColor = "#f4f1ea";
         } catch (e) {
           document.documentElement.dataset.theme = "dark";
         }
@@ -96,45 +96,45 @@
         }
       }
       ::selection {
-        background-color: #3884ff;
+        background-color: #e63946;
         color: white;
       }
       /* Keyboard focus ring. !important overrides the outline:none resets in
          component styles, which exist to keep mouse clicks quiet. */
       :focus-visible {
-        outline: 2px solid #3884ff !important;
+        outline: 2px solid #e63946 !important;
         outline-offset: 2px;
       }
       ::-webkit-scrollbar {
-        width: 10px;
-        height: 10px;
+        width: 8px;
+        height: 8px;
       }
       ::-webkit-scrollbar-track {
         background: transparent;
       }
       ::-webkit-scrollbar-thumb {
-        background: rgba(128, 128, 128, 0.3);
-        border-radius: 5px;
+        background: rgba(140, 145, 155, 0.28);
+        border-radius: 4px;
       }
       ::-webkit-scrollbar-thumb:hover {
-        background: rgba(128, 128, 128, 0.45);
+        background: rgba(140, 145, 155, 0.45);
       }
 
       html {
         font-size: 16px;
         min-height: 100%;
-        background-color: #0d1117;
+        background-color: #0e0f12;
         color-scheme: dark;
       }
       body {
         font-family:
-          "Outfit",
+          "Space Grotesk",
           system-ui,
           -apple-system,
           sans-serif;
         font-size: 14px;
-        background-color: #0d1117;
-        color: #e2e8f0;
+        background-color: #0e0f12;
+        color: #eceef2;
         margin: 0;
         padding: 0;
         min-height: 100vh;
@@ -142,57 +142,35 @@
         -moz-osx-font-smoothing: grayscale;
       }
       html[data-theme="light"] {
-        background-color: #f0f3f9;
+        background-color: #f4f1ea;
         color-scheme: light;
       }
       [data-theme="light"] body {
-        background-color: #f0f3f9;
-        color: #0f172a;
+        background-color: #f4f1ea;
+        color: #16181d;
       }
       #app-loader {
         position: fixed;
         inset: 0;
         z-index: 99999;
-        background-color: #0d1117;
-        background-image:
-          radial-gradient(
-            circle at 10% 20%,
-            rgba(56, 132, 255, 0.07) 0%,
-            transparent 50%
-          ),
-          radial-gradient(
-            circle at 90% 60%,
-            rgba(255, 62, 62, 0.05) 0%,
-            transparent 50%
-          ),
-          radial-gradient(
-            circle at 50% 90%,
-            rgba(56, 132, 255, 0.04) 0%,
-            transparent 35%
-          );
+        background-color: #0e0f12;
+        background-image: radial-gradient(
+          rgba(255, 255, 255, 0.06) 1px,
+          transparent 1px
+        );
+        background-size: 20px 20px;
         display: flex;
         align-items: center;
         justify-content: center;
         transition: opacity 0.3s ease-out;
       }
       [data-theme="light"] #app-loader {
-        background-color: #f0f3f9;
-        background-image:
-          radial-gradient(
-            circle at 10% 20%,
-            rgba(56, 132, 255, 0.1) 0%,
-            transparent 50%
-          ),
-          radial-gradient(
-            circle at 90% 60%,
-            rgba(255, 62, 62, 0.07) 0%,
-            transparent 50%
-          ),
-          radial-gradient(
-            circle at 50% 90%,
-            rgba(56, 132, 255, 0.06) 0%,
-            transparent 35%
-          );
+        background-color: #f4f1ea;
+        background-image: radial-gradient(
+          rgba(22, 24, 29, 0.07) 1px,
+          transparent 1px
+        );
+        background-size: 20px 20px;
       }
     </style>
     %sveltekit.head%

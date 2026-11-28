@@ -1039,11 +1039,13 @@ export const getItemsList = async ({
 
 // ── Grid cache (full species preload) ────────────────────────────────────────
 
-interface CachedPokemonSummary {
+export interface CachedPokemonSummary {
   name: string;
   id: number;
   image: string;
   types: string[];
+  /** [hp, atk, def, spa, spd, spe] base stats for inline Table View & sorting. */
+  stats: number[];
   bst: number;
   form_count: number;
   forms: PokemonFormSummary[];
@@ -1059,7 +1061,7 @@ interface GridCache {
 }
 
 const GRID_CACHE_KEY = "pokeremote:grid-cache";
-const GRID_CACHE_VERSION = 4;
+const GRID_CACHE_VERSION = 5;
 
 export async function getAllPokemonSummaries(
   onProgress?: (done: number, total: number) => void,
@@ -1128,18 +1130,27 @@ async function buildGridCache(
           r.ok ? r.json() : null,
         ));
       const types = pokeData ? pokeData.types.map((t: any) => t.type.name) : [];
-      const bst = pokeData?.stats
-        ? pokeData.stats.reduce(
-            (sum: number, st: any) => sum + (st.base_stat ?? 0),
-            0,
-          )
-        : 0;
+      const statOrder = [
+        "hp",
+        "attack",
+        "defense",
+        "special-attack",
+        "special-defense",
+        "speed",
+      ];
+      const stats = statOrder.map(
+        (k) =>
+          pokeData?.stats?.find((st: any) => st.stat?.name === k)?.base_stat ??
+          0,
+      );
+      const bst = stats.reduce((sum, n) => sum + n, 0);
 
       return {
         name: defaultForm?.name || s.name,
         id: speciesId,
         image: artworkUrl(speciesId),
         types,
+        stats,
         bst,
         form_count: forms.length,
         forms,
@@ -1153,6 +1164,7 @@ async function buildGridCache(
         id: speciesId,
         image: artworkUrl(speciesId),
         types: [],
+        stats: [0, 0, 0, 0, 0, 0],
         bst: 0,
         form_count: 1,
         forms: [defaultFormSummary(s.name, speciesId)],

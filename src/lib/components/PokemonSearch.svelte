@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { goto } from "$app/navigation";
-  import { resolve } from "$app/paths";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { getAutocompleteList } from "#lib/api.js";
@@ -14,8 +12,6 @@
     placeholder?: string;
     options?: { name: string; id: number }[];
     disabled?: boolean;
-    navigate?: boolean;
-    globalSearch?: boolean;
     onselect?: (name: string) => void;
   }
 
@@ -24,8 +20,6 @@
     placeholder = "Search Pokémon...",
     options,
     disabled = false,
-    navigate = false,
-    globalSearch = false,
     onselect,
   }: Props = $props();
 
@@ -80,10 +74,6 @@
   function select(name: string) {
     open = false;
     onselect?.(name);
-    if (navigate) {
-      value = "";
-      goto(resolve(`pokemon/${name}`));
-    }
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -115,7 +105,6 @@
     value={displayValue}
     oninput={(e) => (value = (e.target as HTMLInputElement).value)}
     {disabled}
-    data-global-search={globalSearch ? "" : undefined}
     onfocus={() => (open = true)}
     onblur={() => setTimeout(() => (open = false), 150)}
     onkeydown={onKeydown}

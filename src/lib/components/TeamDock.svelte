@@ -1,0 +1,131 @@
+<script lang="ts">
+  import { page } from "$app/state";
+  import { resolve } from "$app/paths";
+  import * as stylex from "@stylexjs/stylex";
+  import { teamDock } from "#lib/team-dock.svelte.js";
+  import { formatName, spriteUrl } from "#lib/pokemon-types.js";
+  import PokemonImage from "./PokemonImage.svelte";
+  import TypeBadge from "./TypeBadge.svelte";
+  import Icon from "./Icon.svelte";
+  import { styles } from "./TeamDock.styles";
+
+  let { railCollapsed = false }: { railCollapsed?: boolean } = $props();
+
+  const onTeamBuilder = $derived(
+    page.url.pathname === resolve("/team-builder"),
+  );
+  const visible = $derived(!onTeamBuilder && teamDock.members.length > 0);
+
+  const builderHref = $derived(
+    `${resolve("/team-builder")}?p=${teamDock.members.map((m) => m.name).join(",")}`,
+  );
+
+  const compareHref = $derived(
+    teamDock.members.length >= 2
+      ? `${resolve("/compare")}?a=${teamDock.members[0].name}&b=${teamDock.members[1].name}`
+      : "",
+  );
+</script>
+
+{#if visible}
+  <div
+    {...stylex.attrs(
+      styles.wrapper,
+      railCollapsed && styles.wrapperRailCollapsed,
+    )}
+  >
+    {#if teamDock.collapsed}
+      <button
+        type="button"
+        onclick={() => (teamDock.collapsed = false)}
+        {...stylex.attrs(styles.pillBtn)}
+      >
+        <span {...stylex.attrs(styles.led)}></span>
+        <span>TEAM DOCK ({teamDock.members.length}/6)</span>
+      </button>
+    {:else}
+      <div
+        role="region"
+        aria-label="Active team dock"
+        {...stylex.attrs(styles.dock)}
+      >
+        <div {...stylex.attrs(styles.labelCol)}>
+          <span {...stylex.attrs(styles.led)}></span>
+          <span>{teamDock.members.length}/6</span>
+        </div>
+
+        <div {...stylex.attrs(styles.slots)}>
+          {#each Array(6) as _, i}
+            {@const m = teamDock.members[i]}
+            {#if m}
+              <div {...stylex.attrs(styles.slotFilled)}>
+                <a
+                  href={resolve(`pokemon/${m.name}`)}
+                  title={formatName(m.name)}
+                >
+                  <PokemonImage
+                    src={spriteUrl(m.id)}
+                    id={m.id}
+                    alt={m.name}
+                    sx={styles.slotSprite}
+                  />
+                </a>
+                <button
+                  type="button"
+                  onclick={() => teamDock.remove(m.id)}
+                  aria-label={`Remove ${formatName(m.name)} from dock`}
+                  {...stylex.attrs(styles.slotRemove)}>×</button
+                >
+              </div>
+            {:else}
+              <div {...stylex.attrs(styles.slotEmpty)} aria-hidden="true"></div>
+            {/if}
+          {/each}
+        </div>
+
+        {#if teamDock.sharedWeaknesses.length > 0}
+          <div {...stylex.attrs(styles.weakRow)}>
+            <span {...stylex.attrs(styles.weakLabel)}>Weak</span>
+            {#each teamDock.sharedWeaknesses as t}
+              <TypeBadge type={t} size="xs" link={false} />
+            {/each}
+          </div>
+        {/if}
+
+        <div {...stylex.attrs(styles.actions)}>
+          <a href={builderHref} {...stylex.attrs(styles.primaryBtn)}>
+            <Icon name="team" size="xs" />
+            <span>Build Team</span>
+          </a>
+          {#if compareHref}
+            <a
+              href={compareHref}
+              title="Compare first 2 slots"
+              {...stylex.attrs(styles.ghostBtn)}
+            >
+              <Icon name="compare" size="xs" />
+            </a>
+          {/if}
+          <button
+            type="button"
+            onclick={() => teamDock.clear()}
+            title="Clear dock"
+            aria-label="Clear team dock"
+            {...stylex.attrs(styles.ghostBtn)}
+          >
+            <Icon name="trash" size="xs" />
+          </button>
+          <button
+            type="button"
+            onclick={() => (teamDock.collapsed = true)}
+            title="Minimize dock"
+            aria-label="Minimize team dock"
+            {...stylex.attrs(styles.ghostBtn)}
+          >
+            <Icon name="close" size="xs" />
+          </button>
+        </div>
+      </div>
+    {/if}
+  </div>
+{/if}

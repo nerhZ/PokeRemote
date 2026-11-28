@@ -23,7 +23,10 @@ export default defineConfig({
 			// The StyleX plugin defaults to enforce: 'pre', which would run it
 			// before the Svelte compiler. Reset it so sveltekit() transforms
 			// .svelte files first.
-			enforce: undefined
+			enforce: undefined,
+			// SvelteKit does not support Vite's transformIndexHtml hook; dev
+			// CSS and runtime HMR are already wired in src/routes/+layout.svelte.
+			transformIndexHtml: undefined
 		}
 	]
 });
