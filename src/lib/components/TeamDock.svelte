@@ -72,6 +72,7 @@
                 </a>
                 <button
                   type="button"
+                  data-hit-expand
                   onclick={() => teamDock.remove(m.id)}
                   aria-label={`Remove ${formatName(m.name)} from dock`}
                   {...stylex.attrs(styles.slotRemove)}>×</button

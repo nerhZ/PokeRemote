@@ -38,7 +38,6 @@
   import MoveTooltip from "#lib/components/MoveTooltip.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
-  import Dropdown from "#lib/components/Dropdown.svelte";
   import EVInput from "#lib/components/EVInput.svelte";
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import ClearButton from "#lib/components/ClearButton.svelte";
@@ -710,6 +709,10 @@
   );
 </script>
 
+<svelte:head>
+  <title>Damage Calculator — PokéRemote</title>
+</svelte:head>
+
 {#snippet bestMovesList(
   footer = "Click a move to apply it to the calculation above.",
 )}
@@ -827,32 +830,38 @@
             />
           </div>
           <div {...stylex.attrs(styles.natureItemGrid)}>
-            <Dropdown
-              selected={attNature}
-              onselect={(n) => {
-                attNature = n;
+            <select
+              data-branded
+              value={attNature}
+              onchange={(e) => {
+                attNature = e.currentTarget.value;
                 syncUrl();
               }}
-              onclear={() => {
-                attNature = "";
+              aria-label="Attacker nature"
+              {...stylex.attrs(shared.nativeSelect)}
+            >
+              <option value="">Neutral nature</option>
+              {#each NATURE_OPTIONS as opt}
+                <option value={opt.value}
+                  >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
+                >
+              {/each}
+            </select>
+            <select
+              data-branded
+              value={attItem}
+              onchange={(e) => {
+                attItem = e.currentTarget.value;
                 syncUrl();
               }}
-              placeholder="Neutral nature"
-              options={NATURE_OPTIONS}
-            />
-            <Dropdown
-              selected={attItem}
-              onselect={(label) => {
-                attItem = label;
-                syncUrl();
-              }}
-              onclear={() => {
-                attItem = "";
-                syncUrl();
-              }}
-              placeholder="No item"
-              options={ATTACK_ITEMS.map((i) => ({ value: i.label }))}
-            />
+              aria-label="Attacker held item"
+              {...stylex.attrs(shared.nativeSelect)}
+            >
+              <option value="">No item</option>
+              {#each ATTACK_ITEMS as item}
+                <option value={item.label}>{item.label}</option>
+              {/each}
+            </select>
           </div>
           <div {...stylex.attrs(styles.evWrap)}>
             <EVInput
@@ -866,6 +875,7 @@
           <div {...stylex.attrs(styles.stageRow)}>
             <span {...stylex.attrs(styles.levelLabel)}>Offense Stage</span>
             <select
+              data-branded
               bind:value={attStage}
               onchange={syncUrl}
               aria-label="Attacker stat stage"
@@ -983,39 +993,42 @@
             {...stylex.attrs(styles.levelInput)}
           />
         </div>
-        <div {...stylex.attrs(styles.dropdownWide)}>
-          <Dropdown
-            selected={defItem}
-            onselect={(label) => {
-              defItem = label;
-              syncUrl();
-            }}
-            onclear={() => {
-              defItem = "";
-              syncUrl();
-            }}
-            placeholder="No item"
-            options={DEFENSE_ITEMS.map((i) => ({ value: i.label }))}
-          />
-        </div>
-        <div {...stylex.attrs(styles.dropdownMax)}>
-          <Dropdown
-            selected={defNature}
-            onselect={(n) => {
-              defNature = n;
-              syncUrl();
-            }}
-            onclear={() => {
-              defNature = "";
-              syncUrl();
-            }}
-            placeholder="Neutral nature (defender)"
-            options={NATURE_OPTIONS}
-          />
-        </div>
+        <select
+          data-branded
+          value={defItem}
+          onchange={(e) => {
+            defItem = e.currentTarget.value;
+            syncUrl();
+          }}
+          aria-label="Defender held item"
+          {...stylex.attrs(shared.nativeSelect, styles.dropdownWide)}
+        >
+          <option value="">No item</option>
+          {#each DEFENSE_ITEMS as item}
+            <option value={item.label}>{item.label}</option>
+          {/each}
+        </select>
+        <select
+          data-branded
+          value={defNature}
+          onchange={(e) => {
+            defNature = e.currentTarget.value;
+            syncUrl();
+          }}
+          aria-label="Defender nature"
+          {...stylex.attrs(shared.nativeSelect, styles.dropdownMax)}
+        >
+          <option value="">Neutral nature (defender)</option>
+          {#each NATURE_OPTIONS as opt}
+            <option value={opt.value}
+              >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
+            >
+          {/each}
+        </select>
         <div {...stylex.attrs(styles.stageRow)}>
           <span {...stylex.attrs(styles.levelLabel)}>Defense Stage</span>
           <select
+            data-branded
             bind:value={defStage}
             onchange={syncUrl}
             aria-label="Defender stat stage"
@@ -1107,48 +1120,50 @@
     <div {...stylex.attrs(shared.panel, styles.panelMb6)}>
       <h2 {...stylex.attrs(styles.panelTitle)}>Conditions</h2>
       <div {...stylex.attrs(styles.conditionsRow)}>
-        <Dropdown
-          sx={styles.ddW36}
-          selected={weather}
-          onselect={(w) => {
-            weather = w;
+        <select
+          data-branded
+          value={weather}
+          onchange={(e) => {
+            weather = e.currentTarget.value;
             syncUrl();
           }}
-          onclear={() => {
-            weather = "";
+          aria-label="Weather condition"
+          {...stylex.attrs(shared.nativeSelect, styles.ddW36)}
+        >
+          <option value="">No weather</option>
+          {#each WEATHER_OPTIONS as w}
+            <option value={w.value}>{w.label}</option>
+          {/each}
+        </select>
+        <select
+          data-branded
+          value={terrain}
+          onchange={(e) => {
+            terrain = e.currentTarget.value;
             syncUrl();
           }}
-          placeholder="No weather"
-          options={WEATHER_OPTIONS}
-        />
-        <Dropdown
-          sx={styles.ddW44}
-          selected={terrain}
-          onselect={(t) => {
-            terrain = t;
+          aria-label="Terrain condition"
+          {...stylex.attrs(shared.nativeSelect, styles.ddW44)}
+        >
+          <option value="">No terrain</option>
+          {#each TERRAIN_OPTIONS as t}
+            <option value={t.value}>{t.label}</option>
+          {/each}
+        </select>
+        <select
+          data-branded
+          value={roll}
+          onchange={(e) => {
+            roll = e.currentTarget.value as typeof roll;
             syncUrl();
           }}
-          onclear={() => {
-            terrain = "";
-            syncUrl();
-          }}
-          placeholder="No terrain"
-          options={TERRAIN_OPTIONS}
-        />
-        <Dropdown
-          sx={styles.ddW52}
-          selected={roll}
-          onselect={(r) => {
-            roll = r as typeof roll;
-            syncUrl();
-          }}
-          onclear={() => {
-            roll = "random";
-            syncUrl();
-          }}
-          placeholder="Random roll"
-          options={ROLL_OPTIONS}
-        />
+          aria-label="Damage roll"
+          {...stylex.attrs(shared.nativeSelect, styles.ddW52)}
+        >
+          {#each ROLL_OPTIONS as r}
+            <option value={r.value}>{r.label}</option>
+          {/each}
+        </select>
         <label {...stylex.attrs(styles.critLabel)}>
           <input
             type="checkbox"

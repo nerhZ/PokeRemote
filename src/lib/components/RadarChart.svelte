@@ -36,6 +36,19 @@
   let polygon = $derived(statPoints(pokemon.stats));
   let overlayPolygon = $derived(overlay ? statPoints(overlay.stats) : "");
 
+  let ariaSummary = $derived.by(() => {
+    const fmt = (p: PokemonDetail) =>
+      p.stats
+        .map(
+          (s) => `${STAT_LABELS[s.name] ?? formatName(s.name)} ${s.base_stat}`,
+        )
+        .join(", ");
+    const base = `${formatName(pokemon.name)} base stats: ${fmt(pokemon)}`;
+    return overlay
+      ? `${base}. Compared with ${formatName(overlay.name)}: ${fmt(overlay)}`
+      : base;
+  });
+
   let gridRings = $derived(
     [0.25, 0.5, 0.75, 1].map((lvl) =>
       Array.from({ length: 6 }, (_, i) => {
@@ -47,7 +60,12 @@
   );
 </script>
 
-<svg viewBox="0 0 200 200" {...stylex.attrs(styles.chart)}>
+<svg
+  viewBox="0 0 200 200"
+  role="img"
+  aria-label={ariaSummary}
+  {...stylex.attrs(styles.chart)}
+>
   {#each gridRings as ring}
     <polygon
       points={ring}

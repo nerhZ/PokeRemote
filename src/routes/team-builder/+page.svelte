@@ -55,7 +55,7 @@
   import EmptyState from "#lib/components/EmptyState.svelte";
   import ClearButton from "#lib/components/ClearButton.svelte";
   import Icon from "#lib/components/Icon.svelte";
-  import { clamp, flash } from "#lib/utils.js";
+  import { clamp, flashCopy, type CopyStatus } from "#lib/utils.js";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
@@ -68,7 +68,7 @@
   let loading = $state(false);
   let teamName = $state("My Team");
   let saved = $state<ReturnType<typeof getSavedTeams>>([]);
-  let copied = $state(false);
+  let copyStatus = $state<CopyStatus>("idle");
   let slotError = $state("");
 
   let editingIndex = $state<number | null>(null);
@@ -93,7 +93,7 @@
   let importText = $state("");
   let importError = $state("");
   let importLoading = $state(false);
-  let showdownCopied = $state(false);
+  let showdownStatus = $state<CopyStatus>("idle");
   let previewLevel = $state(50);
 
   const sync = pageUrlSync("/team-builder");
@@ -428,8 +428,7 @@
     syncUrl();
     const url = new URL(resolve("team-builder"), window.location.origin);
     for (const [key, value] of buildParams()) url.searchParams.set(key, value);
-    navigator.clipboard?.writeText(url.toString());
-    flash((v) => (copied = v));
+    void flashCopy(url.toString(), (s) => (copyStatus = s));
   }
 
   /** Pokémon Showdown team text built from the current team + sets. */
@@ -447,8 +446,7 @@
         });
       })
       .join("\n\n");
-    navigator.clipboard?.writeText(text);
-    flash((v) => (showdownCopied = v));
+    void flashCopy(text, (s) => (showdownStatus = s));
   }
 
   /**
@@ -717,6 +715,10 @@
     return parts.join("\n");
   }
 </script>
+
+<svelte:head>
+  <title>Team Builder — PokéRemote</title>
+</svelte:head>
 
 <div {...stylex.attrs(shared.toolShell)}>
   <div {...stylex.attrs(shared.toolHero)}>
@@ -994,15 +996,20 @@
             </div>
             <div>
               <div {...stylex.attrs(styles.sectionLabel)}>Nature</div>
-              <div {...stylex.attrs(styles.relative)}>
-                <Dropdown
-                  selected={s.nature}
-                  onselect={pickNature}
-                  onclear={() => pickNature("")}
-                  buttonSx={styles.buttonMt2}
-                  options={NATURE_OPTIONS}
-                />
-              </div>
+              <select
+                data-branded
+                value={s.nature}
+                onchange={(e) => pickNature(e.currentTarget.value)}
+                aria-label="Pokemon nature"
+                {...stylex.attrs(shared.nativeSelect, styles.buttonMt2)}
+              >
+                <option value="">None</option>
+                {#each NATURE_OPTIONS as opt}
+                  <option value={opt.value}
+                    >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
+                  >
+                {/each}
+              </select>
             </div>
             <div>
               <EVInput
@@ -1206,13 +1213,30 @@
           <button
             onclick={exportTeam}
             {...stylex.attrs(styles.accentButton, styles.shareButton)}
-            >{copied ? "Link copied!" : "Save & share"}</button
+            >{copyStatus === "copied"
+              ? "Link copied!"
+              : copyStatus === "failed"
+                ? "Copy failed"
+                : "Save & share"}</button
           >
           <button
             onclick={exportShowdown}
             {...stylex.attrs(styles.secondaryButton)}
-            >{showdownCopied ? "Copied!" : "Showdown ⤓"}</button
+            >{showdownStatus === "copied"
+              ? "Copied!"
+              : showdownStatus === "failed"
+                ? "Copy failed"
+                : "Showdown ⤓"}</button
           >
+          <span role="status" aria-live="polite" data-sr-only>
+            {copyStatus === "copied"
+              ? "Team share link copied to clipboard"
+              : showdownStatus === "copied"
+                ? "Showdown team copied to clipboard"
+                : copyStatus === "failed" || showdownStatus === "failed"
+                  ? "Could not copy to clipboard"
+                  : ""}
+          </span>
         </div>
         {#if saved.length}
           <div>

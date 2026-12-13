@@ -9,7 +9,7 @@ const pulse = stylex.keyframes({
 export const styles = stylex.create({
   root: {
     position: "relative",
-    minHeight: "calc(100vh - 3.5rem)",
+    minHeight: "calc(100dvh - 3.5rem)",
   },
   container: {
     marginInline: "auto",
@@ -83,7 +83,7 @@ export const styles = stylex.create({
     borderColor: tokens.bd10,
     backgroundColor: tokens.inputBg,
     paddingBlock: "0.5rem",
-    paddingRight: "0.75rem",
+    paddingRight: "2.25rem",
     paddingLeft: "2.25rem",
     fontSize: "0.875rem",
     color: tokens.text,
@@ -93,6 +93,25 @@ export const styles = stylex.create({
     },
     "::placeholder": {
       color: tokens.ph30,
+    },
+  },
+  searchClearBtn: {
+    position: "absolute",
+    top: "50%",
+    right: "0.5rem",
+    transform: "translateY(-50%)",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "1.5rem",
+    height: "1.5rem",
+    borderRadius: "9999px",
+    borderWidth: 0,
+    color: tokens.muted,
+    cursor: "pointer",
+    ":hover": {
+      backgroundColor: tokens.surface2,
+      color: tokens.text,
     },
   },
   controlsGroup: {
@@ -210,12 +229,14 @@ export const styles = stylex.create({
     display: "flex",
     gap: "0.375rem",
     overflowX: "auto",
+    scrollSnapType: "x proximity",
     flexGrow: 1,
     paddingBlock: "0.1rem",
   },
   recentCard: {
     display: "inline-flex",
     flexShrink: 0,
+    scrollSnapAlign: "start",
     alignItems: "center",
     gap: "0.35rem",
     borderRadius: motion.radiusControl,
@@ -274,7 +295,7 @@ export const styles = stylex.create({
     top: "4.5rem",
     maxHeight: {
       default: "none",
-      "@media (min-width: 64rem)": "calc(100vh - 6rem)",
+      "@media (min-width: 64rem)": "calc(100svh - 6rem)",
     },
     overflowY: {
       default: "visible",
@@ -371,7 +392,6 @@ export const styles = stylex.create({
     gap: "0.5rem",
   },
   formsPanel: {
-    right: 0,
     maxHeight: "16rem",
     borderRadius: motion.radiusCard,
     padding: "0.375rem",
@@ -396,7 +416,6 @@ export const styles = stylex.create({
   },
   cardImage: {
     position: "relative",
-    zIndex: 10,
     objectFit: "contain",
     filter: "drop-shadow(0 14px 16px rgb(0 0 0 / 0.18))",
     transitionProperty: "translate, scale",
@@ -471,7 +490,6 @@ export const styles = stylex.create({
     position: "absolute",
     left: "0.5rem",
     bottom: "0.5rem",
-    zIndex: 20,
     borderRadius: "0.3rem",
     paddingInline: "0.35rem",
     paddingBlock: "0.1rem",
@@ -519,9 +537,22 @@ export const styles = stylex.create({
     gap: "0.35rem",
   },
   cardName: {
+    minWidth: 0,
+    flexGrow: 1,
     fontSize: "0.875rem",
     fontWeight: 700,
     color: tokens.text,
+  },
+  cardLink: {
+    display: "block",
+    color: "inherit",
+    textDecorationLine: "none",
+    ":hover": {
+      color: tokens.accent,
+    },
+  },
+  cardNameText: {
+    display: "block",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
@@ -539,6 +570,11 @@ export const styles = stylex.create({
     flexWrap: "wrap",
     alignItems: "center",
     gap: "0.25rem",
+  },
+  typeBadgeWrap: {
+    position: "relative",
+    zIndex: 20,
+    display: "inline-flex",
   },
   genBadge: {
     marginLeft: "auto",
@@ -588,13 +624,33 @@ export const styles = stylex.create({
   // Competitive Stats Table View
   tableWrap: {
     width: "100%",
-    overflowX: "auto",
+    maxHeight: "75dvh",
+    overflow: "auto",
     borderRadius: motion.radiusPanel,
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: tokens.border,
     backgroundColor: tokens.surface,
     boxShadow: tokens.shadow1,
+  },
+  thSticky: {
+    position: "sticky",
+    top: 0,
+    zIndex: 3,
+    backgroundColor: tokens.surface,
+  },
+  thStickyTopLeft: {
+    position: "sticky",
+    top: 0,
+    left: 0,
+    zIndex: 4,
+    backgroundColor: tokens.surface,
+  },
+  tdStickyLeft: {
+    position: "sticky",
+    left: 0,
+    zIndex: 2,
+    backgroundColor: tokens.surface,
   },
   table: {
     width: "100%",

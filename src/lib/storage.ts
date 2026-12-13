@@ -72,36 +72,121 @@ export function clearRecent(): RecentEntry[] {
   return [];
 }
 
+function getStoredTheme(): ThemeMode | null {
+  if (!browser) return null;
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    return stored === "light" || stored === "dark" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function getSystemTheme(): ThemeMode {
+  if (!browser) return "dark";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
 export function getTheme(): ThemeMode {
   if (!browser) return "dark";
-  const stored = localStorage.getItem(THEME_KEY) as ThemeMode | null;
-  if (stored === "light" || stored === "dark") return stored;
-  return "dark";
+  return getStoredTheme() ?? getSystemTheme();
 }
 
 const LIGHT_THEME_CLASSES = (stylex.attrs(lightTheme).class ?? "")
   .split(" ")
   .filter(Boolean);
 
-function applyMode(mode: ThemeMode) {
-  document.documentElement.dataset.theme = mode;
+function applyMode(resolved: ThemeMode, stored: ThemeMode | null) {
+  const colorSchemeMeta = document.querySelector<HTMLMetaElement>(
+    'meta[name="color-scheme"]',
+  );
+  if (colorSchemeMeta) {
+    colorSchemeMeta.content = stored ?? "light dark";
+  }
+  const themeColorMeta = document.querySelector<HTMLMetaElement>(
+    'meta[name="theme-color"]',
+  );
+  if (themeColorMeta) {
+    themeColorMeta.content = resolved === "light" ? "#f4f1ea" : "#0e0f12";
+  }
+  document.documentElement.dataset.theme = resolved;
   for (const cls of LIGHT_THEME_CLASSES) {
-    document.documentElement.classList.toggle(cls, mode === "light");
+    document.documentElement.classList.toggle(cls, resolved === "light");
   }
 }
 
-export function setTheme(mode: ThemeMode) {
+function setTheme(mode: ThemeMode) {
   if (!browser) return;
-  localStorage.setItem(THEME_KEY, mode);
-  applyMode(mode);
+  try {
+    localStorage.setItem(THEME_KEY, mode);
+  } catch {}
+  applyTheme();
 }
 
 export function applyTheme() {
   if (!browser) return;
-  applyMode(getTheme());
+  const stored = getStoredTheme();
+  const resolved = stored ?? getSystemTheme();
+  applyMode(resolved, stored);
+}
+
+/** Two-state header toggle: switches away from the current rendered scheme,
+ *  and removes the stored override when reverting to the OS preference. */
+export function toggleThemePreference(): ThemeMode {
+  if (!browser) return "dark";
+  const target: ThemeMode = getTheme() === "dark" ? "light" : "dark";
+  try {
+    if (target === getSystemTheme()) {
+      localStorage.removeItem(THEME_KEY);
+    } else {
+      localStorage.setItem(THEME_KEY, target);
+    }
+  } catch {}
+  applyMode(target, getStoredTheme());
+  return target;
+}
+
+/** Sync theme across tabs and OS scheme changes without clearing a user pin. */
+export function subscribeThemeChanges(
+  onChange: (resolved: ThemeMode) => void,
+): () => void {
+  if (!browser) return () => {};
+  const mql = window.matchMedia("(prefers-color-scheme: dark)");
+  function sync() {
+    applyTheme();
+    onChange(getTheme());
+  }
+  function onStorage(e: StorageEvent) {
+    if (e.key === THEME_KEY || e.key === null) sync();
+  }
+  mql.addEventListener("change", sync);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    mql.removeEventListener("change", sync);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 const SPRITES_KEY = "pokeremote:sprites";
+const RAIL_KEY = "pokeremote:rail";
+
+export function getRailCollapsed(): boolean {
+  if (!browser) return false;
+  try {
+    return localStorage.getItem(RAIL_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function setRailCollapsed(collapsed: boolean) {
+  if (!browser) return;
+  try {
+    localStorage.setItem(RAIL_KEY, String(collapsed));
+  } catch {}
+}
 
 export function getSpritesEnabled(): boolean {
   if (!browser) return false;

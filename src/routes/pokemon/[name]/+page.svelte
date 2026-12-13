@@ -29,7 +29,7 @@
   import { teamDock } from "#lib/team-dock.svelte.js";
   import { backTarget } from "#lib/navigation.js";
   import { pageLoading } from "#lib/loading-state.svelte.js";
-  import { flash } from "#lib/utils.js";
+  import { flashCopy, tabListKeydown, type CopyStatus } from "#lib/utils.js";
   import TypeBadge from "#lib/components/TypeBadge.svelte";
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import MoveTooltip from "#lib/components/MoveTooltip.svelte";
@@ -232,13 +232,9 @@
     fav = !fav;
   }
 
-  let linkCopied = $state(false);
+  let linkStatus = $state<CopyStatus>("idle");
   async function copyLink() {
-    if (!navigator.clipboard) return;
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      flash((v) => (linkCopied = v));
-    } catch {}
+    await flashCopy(window.location.href, (s) => (linkStatus = s));
   }
 
   let genderInfo = $derived.by(() => {
@@ -255,6 +251,12 @@
     egg: moves?.egg?.length ?? 0,
     tutor: moves?.tutor?.length ?? 0,
   });
+
+  let visibleMoveTabs = $derived(
+    ["level_up", "machine", "egg", "tutor"].filter(
+      (t) => moveTabCounts[t as keyof typeof moveTabCounts] > 0,
+    ),
+  );
 
   const MOVE_TAB_LABELS: Record<string, string> = {
     level_up: "Level",
@@ -279,13 +281,13 @@
       return true;
     });
     if (moveSort === "power") {
-      return [...list].sort((a, b) => (b.power ?? -1) - (a.power ?? -1));
+      return list.toSorted((a, b) => (b.power ?? -1) - (a.power ?? -1));
     }
     if (moveSort === "accuracy") {
-      return [...list].sort((a, b) => (b.accuracy ?? -1) - (a.accuracy ?? -1));
+      return list.toSorted((a, b) => (b.accuracy ?? -1) - (a.accuracy ?? -1));
     }
     if (moveSort === "name") {
-      return [...list].sort((a, b) => a.name.localeCompare(b.name));
+      return list.toSorted((a, b) => a.name.localeCompare(b.name));
     }
     return list;
   });
@@ -346,6 +348,14 @@
     label: "Pokédex",
   });
 </script>
+
+<svelte:head>
+  <title
+    >{pokemon
+      ? `${formatName(pokemon.name)} ${formatId(pokemon.species_id)} — PokéRemote`
+      : "PokéRemote"}</title
+  >
+</svelte:head>
 
 <div {...stylex.attrs(styles.pageRoot)}>
   <div {...stylex.attrs(styles.container)}>
@@ -442,6 +452,7 @@
               id={isShiny ? undefined : pokemon.id}
               alt={pokemon.name}
               lazy={false}
+              fetchpriority="high"
               sx={styles.heroImage}
             />
             <div {...stylex.attrs(styles.artControls)}>
@@ -570,9 +581,25 @@
                 onclick={copyLink}
                 {...stylex.attrs(styles.chip)}
               >
-                <Icon name={linkCopied ? "check" : "link"} size="xs" />
-                <span>{linkCopied ? "Copied!" : "Share"}</span>
+                <Icon
+                  name={linkStatus === "copied" ? "check" : "link"}
+                  size="xs"
+                />
+                <span
+                  >{linkStatus === "copied"
+                    ? "Copied!"
+                    : linkStatus === "failed"
+                      ? "Copy failed"
+                      : "Share"}</span
+                >
               </button>
+              <span role="status" aria-live="polite" data-sr-only>
+                {linkStatus === "copied"
+                  ? "Link copied to clipboard"
+                  : linkStatus === "failed"
+                    ? "Could not copy link"
+                    : ""}
+              </span>
             </div>
 
             <div {...stylex.attrs(styles.telemetryStrip)}>
@@ -859,26 +886,39 @@
             <Pokeball spinning sx={styles.spinner} />
           </div>
         {:else if moves}
-          <div {...stylex.attrs(styles.moveTabs)}>
-            {#each ["level_up", "machine", "egg", "tutor"] as t}
-              {#if moveTabCounts[t as keyof typeof moveTabCounts] > 0}
-                <button
-                  type="button"
-                  onclick={() => (activeMoveTab = t)}
-                  {...stylex.attrs(
-                    styles.moveTab,
-                    activeMoveTab === t
-                      ? styles.moveTabActive
-                      : styles.moveTabInactive,
-                    activeMoveTab === t
-                      ? dynamic.backgroundColor(`${primaryColor}25`)
-                      : null,
-                  )}
-                  >{MOVE_TAB_LABELS[t]} ({moveTabCounts[
-                    t as keyof typeof moveTabCounts
-                  ]})</button
-                >
-              {/if}
+          <!-- svelte-ignore a11y_interactive_supports_focus -->
+          <div
+            role="tablist"
+            aria-label="Move learn method"
+            onkeydown={(e) =>
+              tabListKeydown(
+                e,
+                visibleMoveTabs,
+                activeMoveTab,
+                (next) => (activeMoveTab = next),
+              )}
+            {...stylex.attrs(styles.moveTabs)}
+          >
+            {#each visibleMoveTabs as t}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeMoveTab === t}
+                tabindex={activeMoveTab === t ? 0 : -1}
+                onclick={() => (activeMoveTab = t)}
+                {...stylex.attrs(
+                  styles.moveTab,
+                  activeMoveTab === t
+                    ? styles.moveTabActive
+                    : styles.moveTabInactive,
+                  activeMoveTab === t
+                    ? dynamic.backgroundColor(`${primaryColor}25`)
+                    : null,
+                )}
+                >{MOVE_TAB_LABELS[t]} ({moveTabCounts[
+                  t as keyof typeof moveTabCounts
+                ]})</button
+              >
             {/each}
           </div>
 
@@ -891,6 +931,7 @@
               {...stylex.attrs(styles.moveSearch)}
             />
             <select
+              data-branded
               bind:value={moveTypeFilter}
               aria-label="Filter moves by type"
               {...stylex.attrs(styles.moveSelect)}
@@ -901,6 +942,7 @@
               {/each}
             </select>
             <select
+              data-branded
               bind:value={moveClassFilter}
               aria-label="Filter moves by category"
               {...stylex.attrs(styles.moveSelect)}
@@ -911,6 +953,7 @@
               <option value="status">Status</option>
             </select>
             <select
+              data-branded
               bind:value={moveSort}
               aria-label="Sort moves"
               {...stylex.attrs(styles.moveSelect)}

@@ -10,6 +10,7 @@
     type PokemonDetail,
   } from "#lib/pokemon-types.js";
   import { teamDock } from "#lib/team-dock.svelte.js";
+  import { polyfillDialogLightDismiss } from "#lib/popup.js";
   import { dynamic } from "../styles/dynamic.stylex";
   import PokemonImage from "./PokemonImage.svelte";
   import TypeBadge from "./TypeBadge.svelte";
@@ -30,6 +31,7 @@
   let detail = $state<PokemonDetail | null>(null);
   let loading = $state(false);
   let isShiny = $state(false);
+  let dialogEl = $state<HTMLDialogElement | null>(null);
   let reqId = 0;
 
   $effect(() => {
@@ -54,12 +56,18 @@
   });
 
   $effect(() => {
-    if (!name) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+    const el = dialogEl;
+    if (!el) return;
+    if (name) {
+      if (!el.open) el.showModal();
+    } else if (el.open) {
+      el.close();
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  $effect(() => {
+    if (!dialogEl) return;
+    return polyfillDialogLightDismiss(dialogEl);
   });
 
   function playCry() {
@@ -80,20 +88,18 @@
   let inDock = $derived(detail ? teamDock.has(detail.id) : false);
 </script>
 
-{#if name}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div
-    {...stylex.attrs(styles.backdrop)}
-    onclick={(e) => {
-      if (e.target === e.currentTarget) onClose();
-    }}
-  >
-    <aside
-      role="dialog"
-      aria-modal="true"
-      aria-label="Quick specimen inspector"
-      {...stylex.attrs(styles.drawer)}
-    >
+<dialog
+  bind:this={dialogEl}
+  closedby="any"
+  aria-labelledby="quick-inspector-title"
+  data-modal="drawer"
+  onclose={() => {
+    if (name) onClose();
+  }}
+  {...stylex.attrs(styles.drawer)}
+>
+  {#if name}
+    <div {...stylex.attrs(styles.drawerInner)}>
       <div {...stylex.attrs(styles.header)}>
         <div {...stylex.attrs(styles.headerLeft)}>
           {#if detail}
@@ -101,12 +107,14 @@
               >{formatId(detail.species_id)}</span
             >
           {/if}
-          <h2 {...stylex.attrs(styles.title)}>
+          <h1 id="quick-inspector-title" {...stylex.attrs(styles.title)}>
             {detail ? formatName(detail.name) : formatName(name)}
-          </h2>
+          </h1>
         </div>
+        <!-- svelte-ignore a11y_autofocus -->
         <button
           type="button"
+          autofocus
           onclick={onClose}
           aria-label="Close inspector"
           {...stylex.attrs(styles.closeBtn)}
@@ -274,6 +282,6 @@
           </a>
         </div>
       {/if}
-    </aside>
-  </div>
-{/if}
+    </div>
+  {/if}
+</dialog>

@@ -1,5 +1,4 @@
 ﻿import * as stylex from "@stylexjs/stylex";
-import { motion } from "../styles/motion.stylex";
 import { tokens } from "../styles/tokens.stylex";
 
 export const styles = stylex.create({
@@ -21,20 +20,11 @@ export const styles = stylex.create({
     fontWeight: 600,
     color: tokens.text,
   },
-  track: {
+  progress: {
     marginTop: "1rem",
     height: "0.375rem",
     width: "16rem",
-    overflow: "hidden",
     borderRadius: "9999px",
     backgroundColor: tokens.surf6,
-  },
-  fill: {
-    height: "100%",
-    borderRadius: "9999px",
-    backgroundColor: tokens.accent,
-    transitionProperty: "all",
-    transitionDuration: motion.durBase,
-    transitionTimingFunction: motion.easeStandard,
   },
 });

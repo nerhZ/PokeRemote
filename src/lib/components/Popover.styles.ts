@@ -6,16 +6,12 @@ export const styles = stylex.create({
     position: "relative",
   },
   panel: {
-    position: "absolute",
-    top: "100%",
-    left: 0,
-    zIndex: 30,
-    marginTop: "0.25rem",
     overflowY: "auto",
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: tokens.border,
     backgroundColor: tokens.card,
+    color: tokens.text,
     boxShadow: tokens.shadow3,
   },
 });

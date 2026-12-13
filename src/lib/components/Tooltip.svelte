@@ -3,11 +3,6 @@
   // one (hover, focus, or pin) releases whichever tooltip held the claim
   // before it. Holds the owning tooltip's release callback.
   let activeRelease: (() => void) | null = null;
-
-  // Second guard rail, at the DOM level: popups are teleported to <body>, so
-  // before mounting a new one, drop any stray popup node a leaked tooltip
-  // left behind. Duplicates are then impossible even if a state path fails.
-  let activePopupEl: HTMLElement | null = null;
 </script>
 
 <script lang="ts">
@@ -44,6 +39,9 @@
   let popupPos = $state({ left: 0, top: 0 });
   let popupTranslate = $state("0");
   let popupSide = $state<"top" | "bottom">("top");
+  let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+  const uid = $props.id();
+  const tipId = `tt-${uid}`;
 
   /** Hover, keyboard focus, or an explicit pin all keep the popup open. */
   let visible = $derived(hovered || focused || pinned);
@@ -108,19 +106,35 @@
     if (!visible && activeRelease === release) activeRelease = null;
   }
 
+  function cancelLeave() {
+    if (leaveTimer !== undefined) {
+      clearTimeout(leaveTimer);
+      leaveTimer = undefined;
+    }
+  }
+
+  function scheduleLeave() {
+    cancelLeave();
+    leaveTimer = setTimeout(() => {
+      leaveTimer = undefined;
+      hovered = false;
+      dropClaimIfHidden();
+    }, 120);
+  }
+
   // All triggers funnel through the host (events bubble up from the trigger
   // element), so the trigger snippet needs no handlers of its own.
   $effect(() => {
     const el = host;
     if (!el) return;
     function onPointerEnter() {
+      cancelLeave();
       hovered = true;
       claimVisible();
       place();
     }
     function onPointerLeave() {
-      hovered = false;
-      dropClaimIfHidden();
+      scheduleLeave();
     }
     function onFocusIn() {
       focused = true;
@@ -147,6 +161,7 @@
     el.addEventListener("focusout", onFocusOut);
     el.addEventListener("click", onClick);
     return () => {
+      cancelLeave();
       el.removeEventListener("pointerenter", onPointerEnter);
       el.removeEventListener("pointerleave", onPointerLeave);
       el.removeEventListener("focusin", onFocusIn);
@@ -157,21 +172,27 @@
     };
   });
 
-  // Teleport the popup to <body>: no ancestor stacking context (transformed
-  // cards, sticky columns) or overflow clip can trap or clip it, and its
-  // z-index then competes globally instead of inside some local context.
-  // The cleanup matters: navigating away while pinned (e.g. clicking a type
-  // badge inside a card link) unmounts the component, and without explicit
-  // removal the teleported node would stay behind as a visible orphan.
+  // Promote the tooltip popup to the browser's top layer via popover="manual"
+  // so no ancestor stacking context or overflow clip can trap it, and link the
+  // focusable trigger to the tooltip via aria-describedby while visible.
   $effect(() => {
     const el = popupEl;
     if (!el) return;
-    activePopupEl?.remove();
-    activePopupEl = el;
-    document.body.appendChild(el);
+    if (!el.matches(":popover-open")) el.showPopover();
+    const triggerEl = host?.querySelector<HTMLElement>("a, button, [tabindex]");
+    const hadDescribedBy = triggerEl?.hasAttribute("aria-describedby") ?? false;
+    if (triggerEl && !hadDescribedBy) {
+      triggerEl.setAttribute("aria-describedby", tipId);
+    }
     return () => {
-      if (activePopupEl === el) activePopupEl = null;
-      el.remove();
+      if (
+        triggerEl &&
+        !hadDescribedBy &&
+        triggerEl.getAttribute("aria-describedby") === tipId
+      ) {
+        triggerEl.removeAttribute("aria-describedby");
+      }
+      if (el.matches(":popover-open")) el.hidePopover();
     };
   });
 
@@ -203,8 +224,13 @@
   {#if visible}
     <div
       bind:this={popupEl}
+      id={tipId}
+      popover="manual"
+      data-popover="tooltip"
       bind:clientWidth={tooltipWidth}
       bind:clientHeight={popupHeight}
+      onpointerenter={cancelLeave}
+      onpointerleave={scheduleLeave}
       role="tooltip"
       {...stylex.attrs(
         styles.popup,

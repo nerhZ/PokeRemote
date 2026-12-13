@@ -1,11 +1,11 @@
 <!doctype html>
-<html
-  lang="en"
-  style="margin: 0; padding: 0; background-color: #0e0f12; min-height: 100%"
->
+<html lang="en" style="margin: 0; padding: 0; min-height: 100%">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
     <link
       rel="icon"
       href="%sveltekit.assets%/favicon.svg"
@@ -13,26 +13,34 @@
     />
     <link rel="apple-touch-icon" href="%sveltekit.assets%/favicon.svg" />
     <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#0e0f12" />
+    <script>
+      (function () {
+        var t = null;
+        try {
+          var s = localStorage.getItem("pokeremote:theme");
+          if (s === "light" || s === "dark") t = s;
+        } catch (e) {}
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) meta.content = t || "light dark";
+        var resolved =
+          t ||
+          (window.matchMedia &&
+          window.matchMedia("(prefers-color-scheme: light)").matches
+            ? "light"
+            : "dark");
+        document.documentElement.dataset.theme = resolved;
+        var tc = document.querySelector('meta[name="theme-color"]');
+        if (tc) tc.content = resolved === "light" ? "#f4f1ea" : "#0e0f12";
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap"
     />
-    <script>
-      (function () {
-        try {
-          var t = localStorage.getItem("pokeremote:theme");
-          if (t !== "light" && t !== "dark") t = "dark";
-          document.documentElement.dataset.theme = t;
-          if (t === "light")
-            document.documentElement.style.backgroundColor = "#f4f1ea";
-        } catch (e) {
-          document.documentElement.dataset.theme = "dark";
-        }
-      })();
-    </script>
     <script>
       addEventListener("error", function (e) {
         if (e.message && e.message.includes("dynamically imported module")) {
@@ -41,9 +49,9 @@
       });
     </script>
     <style>
-      /* Global reset plus selection and scrollbar styling. StyleX has no
-         global selectors and this CSS must exist before the bundle loads, so
-         it lives here. @layer base keeps StyleX rules winning over it. */
+      /* Global reset, theme color-scheme sync, scrollbars, and top-layer/UA
+         pseudo-element rules that StyleX cannot express. @layer base keeps
+         StyleX rules winning over the reset. */
       @layer base {
         *,
         ::before,
@@ -94,6 +102,29 @@
         ::placeholder {
           opacity: 1;
         }
+        [data-hit-expand],
+        [role="tab"] {
+          position: relative;
+        }
+        input[data-custom-clear]::-webkit-search-cancel-button {
+          appearance: none;
+        }
+      }
+      :root {
+        color-scheme: light dark;
+        --scrollbar-thumb: light-dark(
+          rgba(22, 24, 29, 0.42),
+          rgba(236, 238, 242, 0.42)
+        );
+        --scrollbar-track: transparent;
+        scrollbar-width: thin;
+        scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+      }
+      :root:has(> head > meta[name="color-scheme"][content="dark"]) {
+        color-scheme: dark;
+      }
+      :root:has(> head > meta[name="color-scheme"][content="light"]) {
+        color-scheme: light;
       }
       ::selection {
         background-color: #e63946;
@@ -105,26 +136,98 @@
         outline: 2px solid #e63946 !important;
         outline-offset: 2px;
       }
-      ::-webkit-scrollbar {
-        width: 8px;
-        height: 8px;
-      }
-      ::-webkit-scrollbar-track {
-        background: transparent;
-      }
-      ::-webkit-scrollbar-thumb {
-        background: rgba(140, 145, 155, 0.28);
-        border-radius: 4px;
-      }
-      ::-webkit-scrollbar-thumb:hover {
-        background: rgba(140, 145, 155, 0.45);
+      @supports not (scrollbar-color: auto) {
+        :root {
+          scrollbar-width: auto;
+        }
+        ::-webkit-scrollbar {
+          width: 8px;
+          height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+          background: var(--scrollbar-track);
+        }
+        ::-webkit-scrollbar-thumb {
+          background: var(--scrollbar-thumb);
+          border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+          background: light-dark(
+            rgba(22, 24, 29, 0.6),
+            rgba(236, 238, 242, 0.6)
+          );
+        }
       }
 
       html {
         font-size: 16px;
         min-height: 100%;
-        background-color: #0e0f12;
-        color-scheme: dark;
+        background-color: light-dark(#f4f1ea, #0e0f12);
+        scroll-padding-top: 4.5rem;
+        scroll-padding-bottom: 5.5rem;
+      }
+      h1,
+      h2,
+      h3 {
+        text-wrap: balance;
+      }
+      p {
+        text-wrap: pretty;
+      }
+      [data-sr-only] {
+        position: absolute;
+        clip-path: inset(50%);
+        overflow: hidden;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        padding: 0;
+        border: 0;
+        white-space: nowrap;
+      }
+      a[data-skip-link] {
+        position: fixed;
+        top: 0.5rem;
+        left: 0.5rem;
+        z-index: 9999;
+        padding: 0.5rem 0.875rem;
+        border-radius: 0.5rem;
+        background: light-dark(#d62839, #e63946);
+        color: #ffffff;
+        font-weight: 700;
+        font-size: 0.8125rem;
+        text-decoration: none;
+      }
+      a[data-skip-link]:not(:focus) {
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        padding: 0;
+      }
+      a[data-card-link]::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        border-radius: inherit;
+      }
+      [data-hit-expand]::after {
+        content: "";
+        position: absolute;
+        inset: -4px;
+      }
+      @media (pointer: coarse) {
+        [data-hit-expand]::after {
+          inset: -10px;
+        }
+      }
+      [role="tab"][aria-selected="true"]::after {
+        content: "";
+        position: absolute;
+        inset: auto 0.5rem -1px;
+        border-bottom: 2px solid currentColor;
+        border-radius: 9999px;
       }
       body {
         font-family:
@@ -133,29 +236,21 @@
           -apple-system,
           sans-serif;
         font-size: 14px;
-        background-color: #0e0f12;
-        color: #eceef2;
+        background-color: light-dark(#f4f1ea, #0e0f12);
+        color: light-dark(#16181d, #eceef2);
         margin: 0;
         padding: 0;
-        min-height: 100vh;
+        min-height: 100dvh;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
-      }
-      html[data-theme="light"] {
-        background-color: #f4f1ea;
-        color-scheme: light;
-      }
-      [data-theme="light"] body {
-        background-color: #f4f1ea;
-        color: #16181d;
       }
       #app-loader {
         position: fixed;
         inset: 0;
         z-index: 99999;
-        background-color: #0e0f12;
+        background-color: light-dark(#f4f1ea, #0e0f12);
         background-image: radial-gradient(
-          rgba(255, 255, 255, 0.06) 1px,
+          light-dark(rgba(22, 24, 29, 0.07), rgba(255, 255, 255, 0.06)) 1px,
           transparent 1px
         );
         background-size: 20px 20px;
@@ -164,13 +259,365 @@
         justify-content: center;
         transition: opacity 0.3s ease-out;
       }
-      [data-theme="light"] #app-loader {
-        background-color: #f4f1ea;
-        background-image: radial-gradient(
-          rgba(22, 24, 29, 0.07) 1px,
-          transparent 1px
+
+      /* Modal dialogs (<dialog data-modal="palette" | "drawer">) */
+      dialog[data-modal]:modal {
+        overscroll-behavior: contain;
+      }
+      dialog[data-modal] {
+        opacity: 0;
+        transition-property: opacity, transform, display, overlay;
+        transition-duration: 0.2s;
+        transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+        transition-behavior: allow-discrete;
+      }
+      dialog[data-modal][open] {
+        opacity: 1;
+      }
+      @starting-style {
+        dialog[data-modal][open] {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        dialog[data-modal="palette"] {
+          transform: scale(0.96);
+        }
+        dialog[data-modal="palette"][open] {
+          transform: scale(1);
+        }
+        @starting-style {
+          dialog[data-modal="palette"][open] {
+            transform: scale(0.96);
+          }
+        }
+        dialog[data-modal="drawer"] {
+          transform: translateX(100%);
+        }
+        dialog[data-modal="drawer"][open] {
+          transform: translateX(0);
+        }
+        @starting-style {
+          dialog[data-modal="drawer"][open] {
+            transform: translateX(100%);
+          }
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        dialog[data-modal] {
+          transition-duration: 0.1s;
+        }
+      }
+      dialog[data-modal]::backdrop {
+        background-color: rgba(0, 0, 0, 0);
+        overflow: hidden;
+        overscroll-behavior: contain;
+        transition-property:
+          background-color, backdrop-filter, display, overlay;
+        transition-duration: 0.2s;
+        transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+        transition-behavior: allow-discrete;
+      }
+      dialog[data-modal="palette"][open]::backdrop {
+        background-color: rgba(0, 0, 0, 0.55);
+        backdrop-filter: blur(6px);
+      }
+      dialog[data-modal="drawer"][open]::backdrop {
+        background-color: rgba(0, 0, 0, 0.45);
+        backdrop-filter: blur(3px);
+      }
+      @starting-style {
+        dialog[data-modal][open]::backdrop {
+          background-color: rgba(0, 0, 0, 0);
+          backdrop-filter: blur(0px);
+        }
+      }
+
+      /* Native Popover API anchoring & top-layer positioning */
+      @supports (position-area: block-end) {
+        [popover][data-popover="anchored"] {
+          inset: auto;
+          margin: 0.25rem 0 0 0;
+          position-area: block-end span-inline-end;
+          position-try-fallbacks:
+            flip-block,
+            flip-inline,
+            flip-block flip-inline;
+        }
+        [popover][data-popover="anchored-end"] {
+          inset: auto;
+          margin: 0.25rem 0 0 0;
+          position-area: block-end span-inline-start;
+          position-try-fallbacks:
+            flip-block,
+            flip-inline,
+            flip-block flip-inline;
+        }
+      }
+      [popover][data-popover="mobile-menu"] {
+        position: fixed;
+        inset: 3.5rem 0 auto 0;
+        width: auto;
+        max-height: calc(100dvh - 3.5rem);
+        overflow-y: auto;
+        margin: 0;
+        border-width: 0;
+      }
+      @media (min-width: 64rem) {
+        [popover][data-popover="mobile-menu"] {
+          display: none;
+        }
+      }
+      [popover][data-popover="anchored"] {
+        transform-origin: top left;
+      }
+      [popover][data-popover="anchored-end"] {
+        transform-origin: top right;
+      }
+      [popover][data-popover^="anchored"] {
+        opacity: 0;
+        transition-property: opacity, transform, display, overlay;
+        transition-duration: 0.16s;
+        transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+        transition-behavior: allow-discrete;
+      }
+      [popover][data-popover^="anchored"]:popover-open {
+        opacity: 1;
+      }
+      @starting-style {
+        [popover][data-popover^="anchored"]:popover-open {
+          opacity: 0;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        [popover][data-popover^="anchored"] {
+          transform: scale(0.95);
+        }
+        [popover][data-popover^="anchored"]:popover-open {
+          transform: scale(1);
+        }
+        @starting-style {
+          [popover][data-popover^="anchored"]:popover-open {
+            transform: scale(0.95);
+          }
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        [popover][data-popover^="anchored"] {
+          transition-duration: 0.08s;
+        }
+      }
+      [popover][data-popover="tooltip"] {
+        inset: auto;
+        margin: 0;
+        overflow: visible;
+      }
+
+      /* Branded native <select> (progressive enhancement via appearance: base-select) */
+      select[data-branded],
+      select[data-branded]::picker(select) {
+        appearance: base-select;
+      }
+      select[data-branded] {
+        align-items: center;
+      }
+      select[data-branded]::picker(select) {
+        border-radius: 0.5rem;
+        border: 1px solid
+          light-dark(rgba(22, 24, 29, 0.12), rgba(255, 255, 255, 0.09));
+        background-color: light-dark(#fcfbf8, #15171c);
+        color: light-dark(#16181d, #eceef2);
+        padding: 0.25rem;
+        margin-top: 0.25rem;
+        max-height: 16rem;
+        box-shadow: light-dark(
+          0 20px 44px rgba(22, 24, 29, 0.15),
+          0 20px 50px -12px rgba(0, 0, 0, 0.65)
         );
-        background-size: 20px 20px;
+      }
+      select[data-branded]::picker-icon {
+        color: light-dark(rgba(22, 24, 29, 0.56), rgba(236, 238, 242, 0.56));
+      }
+      select[data-branded] option {
+        padding: 0.45rem 0.625rem;
+        border-radius: 0.375rem;
+        font-size: 0.75rem;
+        cursor: pointer;
+      }
+      select[data-branded] option:hover {
+        background-color: light-dark(
+          rgba(22, 24, 29, 0.055),
+          rgba(255, 255, 255, 0.055)
+        );
+      }
+      select[data-branded] option:checked {
+        background-color: light-dark(
+          rgba(22, 24, 29, 0.09),
+          rgba(255, 255, 255, 0.1)
+        );
+      }
+      select[data-branded] option::checkmark {
+        color: light-dark(#d62839, #e63946);
+      }
+
+      /* Native <progress> styling (separate vendor pseudo-elements) */
+      progress[data-progress] {
+        appearance: none;
+        border: 0 solid;
+        overflow: clip;
+      }
+      progress[data-progress]::-webkit-progress-bar {
+        background: transparent;
+      }
+      progress[data-progress]::-webkit-progress-value {
+        background: light-dark(#d62839, #e63946);
+        border-radius: 9999px;
+        transition: inline-size 240ms cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      progress[data-progress]::-moz-progress-bar {
+        background: light-dark(#d62839, #e63946);
+        border-radius: 9999px;
+        transition: inline-size 240ms cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      progress[data-progress="indeterminate"] {
+        container-type: inline-size;
+        --progress-indeterminate-dur: 1.2s;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        progress[data-progress="indeterminate"] {
+          --progress-indeterminate-dur: 10s;
+        }
+      }
+      progress[data-progress="indeterminate"]:indeterminate::-webkit-progress-value {
+        background: color-mix(
+          in srgb,
+          light-dark(#d62839, #e63946) 70%,
+          transparent
+        );
+        border-radius: 0;
+        animation: progress-bar-indeterminate var(--progress-indeterminate-dur)
+          infinite linear;
+      }
+      progress[data-progress="indeterminate"]:indeterminate::-moz-progress-bar {
+        background: color-mix(
+          in srgb,
+          light-dark(#d62839, #e63946) 70%,
+          transparent
+        );
+        border-radius: 0;
+        animation: progress-bar-indeterminate var(--progress-indeterminate-dur)
+          infinite linear;
+      }
+      @keyframes progress-bar-indeterminate {
+        from,
+        to {
+          inline-size: 33%;
+          margin-right: auto;
+        }
+        from {
+          translate: -100%;
+        }
+        to {
+          translate: 100cqi;
+        }
+      }
+
+      /* Native <meter> for stat bars */
+      meter[data-stat-meter] {
+        appearance: none;
+        border: 0 solid;
+        overflow: clip;
+      }
+      meter[data-stat-meter]::-webkit-meter-bar {
+        background: transparent;
+        border: 0;
+      }
+      meter[data-stat-meter="solid"]::-webkit-meter-optimum-value {
+        background: currentColor;
+        border-radius: 0.25rem;
+      }
+      meter[data-stat-meter="solid"]::-moz-meter-bar {
+        background: currentColor;
+        border-radius: 0.25rem;
+      }
+      meter[data-stat-meter="gradient"]::-webkit-meter-optimum-value {
+        background: linear-gradient(
+          90deg,
+          currentColor,
+          color-mix(in srgb, currentColor 50%, transparent)
+        );
+        border-radius: 0.25rem;
+      }
+      meter[data-stat-meter="gradient"]::-moz-meter-bar {
+        background: linear-gradient(
+          90deg,
+          currentColor,
+          color-mix(in srgb, currentColor 50%, transparent)
+        );
+        border-radius: 0.25rem;
+      }
+
+      /* Off-screen rendering deferral for long grids/tables */
+      [data-defer="card"] {
+        content-visibility: auto;
+        contain-intrinsic-size: auto none auto 260px;
+      }
+      [data-defer="compact"] {
+        content-visibility: auto;
+        contain-intrinsic-size: auto none auto 160px;
+      }
+      [data-defer="row"] {
+        content-visibility: auto;
+        contain-intrinsic-size: auto none auto 44px;
+      }
+
+      /* Horizontal scrollability edge fades */
+      @supports (animation-timeline: scroll()) {
+        @property --fade-start {
+          syntax: "<length>";
+          inherits: false;
+          initial-value: 0px;
+        }
+        @property --fade-end {
+          syntax: "<length>";
+          inherits: false;
+          initial-value: 0px;
+        }
+        [data-scroll-fade="x"] {
+          --fade-size: 2.5rem;
+          scroll-padding-inline: var(--fade-size);
+          mask:
+            linear-gradient(black, black) no-clip subtract,
+            linear-gradient(to right, black, transparent) 0 0 /
+              var(--fade-start) 100% no-repeat no-clip,
+            linear-gradient(to right, transparent, black) 100% 0 /
+              var(--fade-end) 100% no-repeat no-clip;
+          animation:
+            reveal-fade-start linear both,
+            hide-fade-end linear both;
+          animation-timeline: scroll(self inline);
+          animation-range:
+            0 var(--fade-size),
+            calc(100% - var(--fade-size)) 100%;
+        }
+        @keyframes reveal-fade-start {
+          to {
+            --fade-start: var(--fade-size);
+          }
+        }
+        @keyframes hide-fade-end {
+          from {
+            --fade-end: var(--fade-size);
+          }
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        ::view-transition-group(*),
+        ::view-transition-old(*),
+        ::view-transition-new(*) {
+          animation: none !important;
+        }
       }
     </style>
     %sveltekit.head%

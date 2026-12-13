@@ -87,6 +87,7 @@
       if (suggestions.length > 0)
         highlight = (highlight - 1 + suggestions.length) % suggestions.length;
     } else if (e.key === "Enter") {
+      if (e.isComposing || e.keyCode === 229) return;
       const s = suggestions[highlight];
       if (s) {
         e.preventDefault();

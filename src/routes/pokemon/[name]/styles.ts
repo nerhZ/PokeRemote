@@ -15,7 +15,7 @@ const bob = stylex.keyframes({
 export const styles = stylex.create({
   pageRoot: {
     position: "relative",
-    minHeight: "calc(100vh - 3.5rem)",
+    minHeight: "calc(100dvh - 3.5rem)",
   },
   container: {
     position: "relative",

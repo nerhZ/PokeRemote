@@ -10,6 +10,7 @@
   } from "#lib/api.js";
   import { gotoRandomPokemon } from "#lib/navigation.js";
   import { formatName, spriteUrl } from "#lib/pokemon-types.js";
+  import { polyfillDialogLightDismiss } from "#lib/popup.js";
   import { spriteMode } from "#lib/sprite-mode.svelte.js";
   import { exportUserData, importUserData } from "#lib/storage.js";
   import { shared } from "#lib/styles/shared.stylex.js";
@@ -27,7 +28,9 @@
 
   let query = $state("");
   let activeIndex = $state(0);
+  let dialogEl = $state<HTMLDialogElement | null>(null);
   let inputEl = $state<HTMLInputElement | null>(null);
+  let listEl = $state<HTMLElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
   let statusMsg = $state("");
   let statusErr = $state(false);
@@ -92,12 +95,27 @@
   ];
 
   $effect(() => {
+    const el = dialogEl;
+    if (!el) return;
+    if (open) {
+      if (!el.open) el.showModal();
+      queueMicrotask(() => inputEl?.focus());
+    } else if (el.open) {
+      el.close();
+    }
+  });
+
+  $effect(() => {
+    if (!dialogEl) return;
+    return polyfillDialogLightDismiss(dialogEl);
+  });
+
+  $effect(() => {
     if (!open) return;
     query = "";
     activeIndex = 0;
     statusMsg = "";
     statusErr = false;
-    queueMicrotask(() => inputEl?.focus());
     if (!listsLoaded) {
       listsLoaded = true;
       getAutocompleteList()
@@ -132,21 +150,23 @@
     statusMsg = "Backup downloaded as JSON.";
   }
 
-  function handleImportFile(e: Event) {
+  async function handleImportFile(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = importUserData(String(reader.result ?? ""));
+    try {
+      const text = await file.text();
+      const res = importUserData(text);
       statusErr = !res.ok;
       statusMsg = res.ok
         ? `${res.summary} Reloading…`
         : (res.error ?? "Import failed.");
       if (res.ok) setTimeout(() => window.location.reload(), 900);
-    };
-    reader.readAsText(file);
+    } catch {
+      statusErr = true;
+      statusMsg = "Could not read backup file.";
+    }
   }
 
   let results = $derived.by<PaletteEntry[]>(() => {
@@ -351,11 +371,15 @@
     if (activeIndex >= results.length) activeIndex = 0;
   });
 
+  $effect(() => {
+    if (!open || results.length === 0) return;
+    listEl
+      ?.querySelector<HTMLElement>(`[data-palette-idx="${activeIndex}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  });
+
   function onKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      close();
-    } else if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown") {
       e.preventDefault();
       if (results.length > 0) activeIndex = (activeIndex + 1) % results.length;
     } else if (e.key === "ArrowUp") {
@@ -363,6 +387,7 @@
       if (results.length > 0)
         activeIndex = (activeIndex - 1 + results.length) % results.length;
     } else if (e.key === "Enter") {
+      if (e.isComposing || e.keyCode === 229) return;
       const entry = results[activeIndex];
       if (entry) {
         e.preventDefault();
@@ -372,110 +397,109 @@
   }
 </script>
 
-{#if open}
-  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-  <div
-    {...stylex.attrs(styles.backdrop)}
-    onclick={(e) => {
-      if (e.target === e.currentTarget) close();
-    }}
-  >
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Quick command palette"
-      {...stylex.attrs(styles.dialog)}
-    >
-      <div {...stylex.attrs(styles.inputRow)}>
-        <span {...stylex.attrs(styles.searchIcon)}>
-          <Icon name="search" size="sm" />
-        </span>
-        <input
-          bind:this={inputEl}
-          bind:value={query}
-          onkeydown={onKeydown}
-          type="search"
-          placeholder="Jump to Pokémon, move, ability, item, tool, or action..."
-          aria-label="Search commands and dexes"
-          {...stylex.attrs(styles.input)}
-        />
-        <button
-          type="button"
-          onclick={close}
-          aria-label="Close palette"
-          {...stylex.attrs(styles.closeBtn)}
-        >
-          <Icon name="close" size="sm" />
-        </button>
-      </div>
-
-      <div {...stylex.attrs(styles.list)} role="listbox">
-        {#if results.length === 0}
-          <div {...stylex.attrs(styles.empty)}>No matches for "{query}".</div>
-        {:else}
-          {#each results as entry, i (entry.id)}
-            {#if i === 0 || results[i - 1].group !== entry.group}
-              <div {...stylex.attrs(styles.groupLabel)}>{entry.group}</div>
-            {/if}
-            <button
-              type="button"
-              role="option"
-              aria-selected={i === activeIndex}
-              onmouseenter={() => (activeIndex = i)}
-              onclick={entry.run}
-              {...stylex.attrs(
-                styles.item,
-                i === activeIndex && styles.itemActive,
-              )}
-            >
-              {#if entry.pokemonId}
-                <PokemonImage
-                  src={spriteUrl(entry.pokemonId)}
-                  id={entry.pokemonId}
-                  alt=""
-                  sx={styles.itemSprite}
-                />
-              {:else if entry.icon}
-                <span {...stylex.attrs(styles.itemIconBox)}>
-                  <Icon name={entry.icon} size="xs" />
-                </span>
-              {/if}
-              <span {...stylex.attrs(styles.itemTitle)}>{entry.label}</span>
-              {#if entry.meta}
-                <span {...stylex.attrs(styles.itemMeta)}>{entry.meta}</span>
-              {/if}
-            </button>
-          {/each}
-        {/if}
-      </div>
-
-      {#if statusMsg}
-        <div
-          {...stylex.attrs(
-            styles.statusBanner,
-            statusErr && styles.statusError,
-          )}
-        >
-          {statusMsg}
-        </div>
-      {/if}
-
-      <div {...stylex.attrs(styles.footer)}>
-        <span>
-          <kbd {...stylex.attrs(shared.kbd)}>↑↓</kbd> navigate ·
-          <kbd {...stylex.attrs(shared.kbd)}>↵</kbd> select ·
-          <kbd {...stylex.attrs(shared.kbd)}>Esc</kbd> close
-        </span>
-        <span>Pokémon · Moves · Abilities · Items · Backup</span>
-      </div>
-
+<dialog
+  bind:this={dialogEl}
+  closedby="any"
+  aria-label="Quick command palette"
+  data-modal="palette"
+  onclose={() => {
+    if (open) open = false;
+  }}
+  {...stylex.attrs(styles.dialog)}
+>
+  {#if open}
+    <div {...stylex.attrs(styles.inputRow)}>
+      <span {...stylex.attrs(styles.searchIcon)}>
+        <Icon name="search" size="sm" />
+      </span>
+      <!-- svelte-ignore a11y_autofocus -->
       <input
-        bind:this={fileInput}
-        type="file"
-        accept="application/json,.json"
-        onchange={handleImportFile}
-        {...stylex.attrs(styles.hiddenFile)}
+        bind:this={inputEl}
+        bind:value={query}
+        onkeydown={onKeydown}
+        type="search"
+        autofocus
+        placeholder="Jump to Pokémon, move, ability, item, tool, or action..."
+        aria-label="Search commands and dexes"
+        {...stylex.attrs(styles.input)}
       />
+      <button
+        type="button"
+        onclick={close}
+        aria-label="Close palette"
+        {...stylex.attrs(styles.closeBtn)}
+      >
+        <Icon name="close" size="sm" />
+      </button>
     </div>
-  </div>
-{/if}
+
+    <div bind:this={listEl} {...stylex.attrs(styles.list)} role="listbox">
+      {#if results.length === 0}
+        <div {...stylex.attrs(styles.empty)}>No matches for "{query}".</div>
+      {:else}
+        {#each results as entry, i (entry.id)}
+          {#if i === 0 || results[i - 1].group !== entry.group}
+            <div {...stylex.attrs(styles.groupLabel)}>{entry.group}</div>
+          {/if}
+          <button
+            type="button"
+            role="option"
+            data-palette-idx={i}
+            aria-selected={i === activeIndex}
+            onmouseenter={() => (activeIndex = i)}
+            onclick={entry.run}
+            {...stylex.attrs(
+              styles.item,
+              i === activeIndex && styles.itemActive,
+            )}
+          >
+            {#if entry.pokemonId}
+              <PokemonImage
+                src={spriteUrl(entry.pokemonId)}
+                id={entry.pokemonId}
+                alt=""
+                fetchpriority="low"
+                sx={styles.itemSprite}
+              />
+            {:else if entry.icon}
+              <span {...stylex.attrs(styles.itemIconBox)}>
+                <Icon name={entry.icon} size="xs" />
+              </span>
+            {/if}
+            <span {...stylex.attrs(styles.itemTitle)}>{entry.label}</span>
+            {#if entry.meta}
+              <span {...stylex.attrs(styles.itemMeta)}>{entry.meta}</span>
+            {/if}
+          </button>
+        {/each}
+      {/if}
+    </div>
+
+    {#if statusMsg}
+      <div
+        role="status"
+        aria-live="polite"
+        {...stylex.attrs(styles.statusBanner, statusErr && styles.statusError)}
+      >
+        {statusMsg}
+      </div>
+    {/if}
+
+    <div {...stylex.attrs(styles.footer)}>
+      <span>
+        <kbd {...stylex.attrs(shared.kbd)}>↑↓</kbd> navigate ·
+        <kbd {...stylex.attrs(shared.kbd)}>↵</kbd> select ·
+        <kbd {...stylex.attrs(shared.kbd)}>Esc</kbd> close
+      </span>
+      <span>Pokémon · Moves · Abilities · Items · Backup</span>
+    </div>
+
+    <input
+      bind:this={fileInput}
+      type="file"
+      accept="application/json,.json"
+      onchange={handleImportFile}
+      {...stylex.attrs(styles.hiddenFile)}
+    />
+  {/if}
+</dialog>

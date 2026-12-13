@@ -32,15 +32,12 @@
   <span {...stylex.attrs(styles.value, values[size], dynamic.color(color))}
     >{value}</span
   >
-  <div {...stylex.attrs(styles.bar, bars[size])}>
-    <div
-      {...stylex.attrs(
-        styles.fill,
-        dynamic.width(`${(value / max) * 100}%`),
-        dynamic.background(
-          solid ? color : `linear-gradient(90deg, ${color}, ${color}80)`,
-        ),
-      )}
-    ></div>
-  </div>
+  <meter
+    {value}
+    min={0}
+    {max}
+    aria-label={`${label}: ${value}`}
+    data-stat-meter={solid ? "solid" : "gradient"}
+    {...stylex.attrs(styles.bar, bars[size], dynamic.color(color))}
+  ></meter>
 </div>

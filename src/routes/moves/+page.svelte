@@ -123,13 +123,13 @@
         (!classFilter || m.damage_class === classFilter),
     );
     if (sortBy === "power") {
-      return [...list].sort((a, b) => (b.power ?? -1) - (a.power ?? -1));
+      return list.toSorted((a, b) => (b.power ?? -1) - (a.power ?? -1));
     }
     if (sortBy === "accuracy") {
-      return [...list].sort((a, b) => (b.accuracy ?? -1) - (a.accuracy ?? -1));
+      return list.toSorted((a, b) => (b.accuracy ?? -1) - (a.accuracy ?? -1));
     }
     if (sortBy === "pp") {
-      return [...list].sort((a, b) => (b.pp ?? -1) - (a.pp ?? -1));
+      return list.toSorted((a, b) => (b.pp ?? -1) - (a.pp ?? -1));
     }
     return list;
   });
@@ -152,6 +152,10 @@
     return avail;
   });
 </script>
+
+<svelte:head>
+  <title>Move Dex — PokéRemote</title>
+</svelte:head>
 
 <div {...stylex.attrs(shared.toolShell)}>
   <div {...stylex.attrs(shared.toolHero)}>
@@ -206,6 +210,7 @@
         {/each}
       </div>
       <select
+        data-branded
         bind:value={sortBy}
         aria-label="Sort moves"
         {...stylex.attrs(styles.sortSelect)}
@@ -235,8 +240,11 @@
     <EmptyState title="No moves match" subtitle="Try different filters." />
   {:else}
     <div {...stylex.attrs(styles.grid)}>
-      {#each filtered as m (m.name)}
-        <div {...stylex.attrs(shared.panel, styles.card)}>
+      {#each filtered as m, i (m.name)}
+        <div
+          data-defer={i >= 18 ? "compact" : undefined}
+          {...stylex.attrs(shared.panel, styles.card)}
+        >
           <div {...stylex.attrs(styles.cardHead)}>
             <TypeBadge type={m.type} size="xs" focusable={false} />
             <span {...stylex.attrs(styles.name)}>{formatName(m.name)}</span>

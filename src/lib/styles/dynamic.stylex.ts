@@ -13,12 +13,9 @@ import * as stylex from "@stylexjs/stylex";
  */
 export const dynamic = stylex.create({
   width: (value: string) => ({ width: value }),
-  height: (value: string) => ({ height: value }),
-  minHeight: (value: string) => ({ "min-height": value }),
   left: (value: string) => ({ left: value }),
   top: (value: string) => ({ top: value }),
   transform: (value: string) => ({ transform: value }),
-  fontSize: (value: string) => ({ "font-size": value }),
   color: (value: string) => ({ color: value }),
   backgroundColor: (value: string) => ({ "background-color": value }),
   background: (value: string) => ({ background: value }),

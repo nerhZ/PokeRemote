@@ -10,6 +10,7 @@
     sx,
     pixelated = false,
     lazy = true,
+    fetchpriority,
   }: {
     src: string;
     fallback?: string[];
@@ -18,6 +19,7 @@
     /** Render the image with hard edges instead of smoothing. */
     pixelated?: boolean;
     lazy?: boolean;
+    fetchpriority?: "high" | "low";
   } = $props();
 
   let loaded = $state(false);
@@ -43,6 +45,7 @@
       src={effectiveSrc}
       {alt}
       loading={lazy ? "lazy" : "eager"}
+      {fetchpriority}
       onload={() => (loaded = true)}
       onerror={() => {
         if (attempt < candidates.length - 1) {

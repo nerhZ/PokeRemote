@@ -20,12 +20,10 @@
     saveDailyQuizState,
     type DailyQuizState,
   } from "#lib/storage.js";
-  import { flash } from "#lib/utils.js";
+  import { flashCopy, tabListKeydown, type CopyStatus } from "#lib/utils.js";
   import PokemonSearch from "#lib/components/PokemonSearch.svelte";
-  import FitViewport from "#lib/components/FitViewport.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
-  import Dropdown from "#lib/components/Dropdown.svelte";
   import TypeBadge from "#lib/components/TypeBadge.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import * as stylex from "@stylexjs/stylex";
@@ -77,17 +75,13 @@
   let hintLoading = $state(false);
   let hintGen = 0;
   let roundGen = 0;
-  let silHeight = $state(240);
-  let heroRef: HTMLElement | undefined = $state();
-  let fixedTopRef: HTMLElement | undefined = $state();
-  let fixedBottomRef: HTMLElement | undefined = $state();
   let panelRef: HTMLElement | undefined = $state();
 
   // Daily 5 state
   const todayStr = new Date().toISOString().slice(0, 10);
   let dailyState = $state<DailyQuizState>(getDailyQuizState(todayStr));
   let dailyTargets = $state<{ name: string; id: number }[]>([]);
-  let dailyCopied = $state(false);
+  let dailyCopyStatus = $state<CopyStatus>("idle");
 
   /** Deterministic PRNG seeded by YYYY-MM-DD so everyone gets the same Daily 5. */
   function dailyIds(ids: number[], dateStr: string): number[] {
@@ -241,33 +235,6 @@
     }
   }
 
-  function fitQuiz(pageH: number) {
-    const hero = heroRef?.getBoundingClientRect().height ?? 0;
-    const fixedTop = fixedTopRef?.getBoundingClientRect().height ?? 0;
-    const fixedBottom = fixedBottomRef?.getBoundingClientRect().height ?? 0;
-    const avail = pageH - 64 - 32 - 64 - hero - fixedTop - fixedBottom;
-    const cap = Math.min(
-      window.innerWidth * 0.72,
-      window.innerHeight * 0.55,
-      440,
-    );
-    silHeight = Math.min(cap, Math.max(150, avail));
-  }
-
-  function shrinkSilhouette(px: number) {
-    silHeight = Math.max(150, silHeight - px);
-  }
-
-  let fitDeps = $derived([
-    mode,
-    target,
-    revealed,
-    hint,
-    typeHint,
-    difficulty,
-    dailyState.index,
-  ]);
-
   onMount(() => {
     (async () => {
       try {
@@ -292,6 +259,7 @@
         revealed &&
         !(mode === "daily" && dailyState.completed)
       ) {
+        if (e.isComposing || e.keyCode === 229) return;
         const tag = (e.target as HTMLElement)?.tagName;
         if (tag === "BUTTON") return;
         e.preventDefault();
@@ -398,20 +366,16 @@
       .map((r) => (r === "correct" ? "🟩" : "🟥"))
       .join("");
     const text = `PokéRemote Daily ${todayStr} · ${score}/5\n${grid}`;
-    try {
-      await navigator.clipboard?.writeText(text);
-      flash((v) => (dailyCopied = v));
-    } catch {}
+    await flashCopy(text, (s) => (dailyCopyStatus = s));
   }
 </script>
 
-<FitViewport
-  sx={[shared.toolShell, styles.shell]}
-  deps={fitDeps}
-  onMeasure={fitQuiz}
-  onOverflow={shrinkSilhouette}
->
-  <div {...stylex.attrs(shared.toolHero)} bind:this={heroRef}>
+<svelte:head>
+  <title>Pokémon Quiz — PokéRemote</title>
+</svelte:head>
+
+<div {...stylex.attrs(shared.toolShell, styles.shell)}>
+  <div {...stylex.attrs(shared.toolHero)}>
     <h1 {...stylex.attrs(shared.toolHeroTitle)}>Pokémon Quiz</h1>
     <p {...stylex.attrs(shared.toolHeroText)}>
       Test your Pokédex knowledge across silhouettes, cries, Pokédex entries,
@@ -432,11 +396,26 @@
     />
   {:else if target}
     <div bind:this={panelRef} {...stylex.attrs(shared.panel, styles.panel)}>
-      <div bind:this={fixedTopRef}>
-        <div {...stylex.attrs(styles.modeTabs)}>
+      <div>
+        <!-- svelte-ignore a11y_interactive_supports_focus -->
+        <div
+          role="tablist"
+          aria-label="Quiz mode"
+          onkeydown={(e) =>
+            tabListKeydown(
+              e,
+              MODES.map((m) => m.id),
+              mode,
+              switchMode,
+            )}
+          {...stylex.attrs(styles.modeTabs)}
+        >
           {#each MODES as m}
             <button
               type="button"
+              role="tab"
+              aria-selected={mode === m.id}
+              tabindex={mode === m.id ? 0 : -1}
               onclick={() => switchMode(m.id)}
               {...stylex.attrs(
                 styles.modeTab,
@@ -448,28 +427,21 @@
 
         <div {...stylex.attrs(styles.controls)}>
           {#if mode !== "daily" && mode !== "higher-lower"}
-            <div {...stylex.attrs(styles.dropdownWrap)}>
-              <Dropdown
-                selected={difficulty}
-                onselect={changeDifficulty}
-                options={[
-                  { value: "easy", label: "Easy", hint: "Gen I–III + hints" },
-                  {
-                    value: "normal",
-                    label: "Normal",
-                    hint: "All species + hints",
-                  },
-                  {
-                    value: "hard",
-                    label: "Hard",
-                    hint: "All species, no hints",
-                  },
-                ]}
-              />
-            </div>
+            <select
+              data-branded
+              value={difficulty}
+              onchange={(e) => changeDifficulty(e.currentTarget.value)}
+              aria-label="Quiz difficulty"
+              {...stylex.attrs(shared.nativeSelect, styles.difficultySelect)}
+            >
+              <option value="easy">Easy — Gen I–III + hints</option>
+              <option value="normal">Normal — All species + hints</option>
+              <option value="hard">Hard — All species, no hints</option>
+            </select>
           {/if}
           {#if mode !== "daily"}
             <select
+              data-branded
               bind:value={genFilter}
               onchange={() => newRound()}
               aria-label="Filter quiz generation"
@@ -528,9 +500,25 @@
             onclick={shareDaily}
             {...stylex.attrs(styles.shareScoreBtn)}
           >
-            <Icon name={dailyCopied ? "check" : "link"} size="xs" />
-            <span>{dailyCopied ? "Copied score!" : "Share score"}</span>
+            <Icon
+              name={dailyCopyStatus === "copied" ? "check" : "link"}
+              size="xs"
+            />
+            <span
+              >{dailyCopyStatus === "copied"
+                ? "Copied score!"
+                : dailyCopyStatus === "failed"
+                  ? "Copy failed"
+                  : "Share score"}</span
+            >
           </button>
+          <span role="status" aria-live="polite" data-sr-only>
+            {dailyCopyStatus === "copied"
+              ? "Daily score copied to clipboard"
+              : dailyCopyStatus === "failed"
+                ? "Could not copy daily score"
+                : ""}
+          </span>
         </div>
       {:else if mode === "higher-lower" && targetDetail && challengerDetail}
         <p {...stylex.attrs(styles.prompt)}>
@@ -565,9 +553,13 @@
             </div>
           </div>
         </div>
-        <div bind:this={fixedBottomRef}>
+        <div>
           {#if revealed}
-            <p {...stylex.attrs(styles.prompt)}>
+            <p
+              role="status"
+              aria-live="polite"
+              {...stylex.attrs(styles.prompt)}
+            >
               {hlOutcome === "correct" ? "Correct!" : "Not quite!"}
             </p>
             <div {...stylex.attrs(styles.nextWrap)}>
@@ -613,12 +605,7 @@
           </div>
         {:else}
           <div {...stylex.attrs(styles.silhouetteWrap)}>
-            <div
-              {...stylex.attrs(
-                styles.silhouetteBox,
-                dynamic.height(`${silHeight}px`),
-              )}
-            >
+            <div {...stylex.attrs(styles.silhouetteBox)}>
               <img
                 src={artworkUrl(target.id)}
                 alt={revealed ? formatName(target.name) : "Silhouette"}
@@ -633,12 +620,22 @@
           </div>
         {/if}
 
-        <div bind:this={fixedBottomRef}>
+        <div>
           {#if revealed}
-            <h2 {...stylex.attrs(styles.answer)}>
+            <h2
+              role="status"
+              aria-live="polite"
+              {...stylex.attrs(styles.answer)}
+            >
               {formatName(target.name)}
             </h2>
-            {#if hint}<p {...stylex.attrs(styles.hint)}>{hint}</p>{/if}
+            {#if hint}<p
+                role="status"
+                aria-live="polite"
+                {...stylex.attrs(styles.hint)}
+              >
+                {hint}
+              </p>{/if}
             <div {...stylex.attrs(styles.nextWrap)}>
               <button onclick={newRound} {...stylex.attrs(styles.nextButton)}>
                 {mode === "daily"
@@ -664,7 +661,13 @@
                 placeholder="Type your guess..."
               />
             </div>
-            {#if hint}<p {...stylex.attrs(styles.hint)}>{hint}</p>{/if}
+            {#if hint}<p
+                role="status"
+                aria-live="polite"
+                {...stylex.attrs(styles.hint)}
+              >
+                {hint}
+              </p>{/if}
             {#if difficulty !== "hard" && mode !== "daily"}
               <div {...stylex.attrs(styles.hintRow)}>
                 <button
@@ -707,4 +710,4 @@
       {/if}
     </div>
   {/if}
-</FitViewport>
+</div>

@@ -57,19 +57,6 @@ export type ButtonSx = StyleXStyles<{
   marginBottom?: SizeValue;
 }>;
 
-/** Layout shell overrides for full-page wrappers. */
-export type ShellSx = StyleXStyles<{
-  width?: SizeValue;
-  maxWidth?: SizeValue;
-  minHeight?: SizeValue;
-  marginInline?: SizeValue;
-  marginBlock?: SizeValue;
-  paddingInline?: SizeValue;
-  paddingBlock?: SizeValue;
-  paddingTop?: SizeValue;
-  paddingBottom?: SizeValue;
-}>;
-
 /** Sizing and appearance for box-shaped components such as tiles,
     skeletons, images, and spinners. */
 export type BoxSx = StyleXStyles<{

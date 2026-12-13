@@ -25,10 +25,6 @@ export const styles = stylex.create({
     borderRadius: "0.25rem",
     backgroundColor: tokens.surface2,
   },
-  fill: {
-    height: "100%",
-    borderRadius: "0.25rem",
-  },
 });
 
 export const rows = stylex.create({

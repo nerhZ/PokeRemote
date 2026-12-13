@@ -1,16 +1,23 @@
 <script lang="ts">
-  import { goto, afterNavigate, beforeNavigate } from "$app/navigation";
+  import {
+    goto,
+    afterNavigate,
+    beforeNavigate,
+    onNavigate,
+  } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { onMount } from "svelte";
   import {
     applyTheme,
+    getRailCollapsed,
     getTheme,
-    setTheme,
+    setRailCollapsed,
+    subscribeThemeChanges,
+    toggleThemePreference,
     type ThemeMode,
   } from "#lib/storage.js";
   import { isActive, gotoRandomPokemon } from "#lib/navigation.js";
   import { dismissAppLoader } from "#lib/loader.js";
-  import { onDismiss } from "#lib/popup.js";
   import LoadingBar from "#lib/components/LoadingBar.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
   import SpriteToggle from "#lib/components/SpriteToggle.svelte";
@@ -35,18 +42,9 @@
   let theme = $state<ThemeMode>("dark");
   let showTop = $state(false);
   let mobileMenu = $state<HTMLElement | null>(null);
-  let menuButton = $state<HTMLButtonElement | null>(null);
-
-  $effect(() => {
-    if (!mobileOpen || !mobileMenu) return;
-
-    return onDismiss(mobileMenu, () => (mobileOpen = false), {
-      except: (target) =>
-        menuButton != null &&
-        target instanceof Node &&
-        menuButton.contains(target),
-    });
-  });
+  let topSentinel = $state<HTMLElement | null>(null);
+  let mainEl = $state<HTMLElement | null>(null);
+  let topBtn = $state<HTMLButtonElement | null>(null);
 
   type NavHref =
     | "/"
@@ -92,21 +90,16 @@
   ];
 
   function toggleTheme() {
-    const next = theme === "dark" ? "light" : "dark";
-    theme = next;
-    setTheme(next);
+    theme = toggleThemePreference();
   }
 
   onMount(() => {
     setTimeout(dismissAppLoader, 300);
 
+    railCollapsed = getRailCollapsed();
     theme = getTheme();
     applyTheme();
-
-    function onScroll() {
-      showTop = window.scrollY > 400;
-    }
-    window.addEventListener("scroll", onScroll, { passive: true });
+    const stopThemeSync = subscribeThemeChanges((t) => (theme = t));
 
     function onKey(e: KeyboardEvent) {
       if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
@@ -143,9 +136,35 @@
     }
     window.addEventListener("keydown", onKey);
     return () => {
+      stopThemeSync();
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll);
     };
+  });
+
+  $effect(() => {
+    const el = topSentinel;
+    if (!el) return;
+    const io = new IntersectionObserver((entries) => {
+      const nextShow = !entries[0].isIntersecting;
+      if (!nextShow && topBtn && document.activeElement === topBtn) {
+        mainEl?.focus({ preventScroll: true });
+      }
+      showTop = nextShow;
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  });
+
+  onNavigate((navigation) => {
+    if (!document.startViewTransition) return;
+    if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    return new Promise<void>((resolve) => {
+      document.startViewTransition(async () => {
+        resolve();
+        await navigation.complete;
+      });
+    });
   });
 
   beforeNavigate(({ from, to, shallow }) => {
@@ -165,6 +184,7 @@
 
   afterNavigate(({ to, shallow }) => {
     if (shallow) return;
+    if (mobileMenu?.matches(":popover-open")) mobileMenu.hidePopover();
     if (!to?.url) return;
     const pathname = to.url.pathname;
     if (to.url.search) {
@@ -202,6 +222,7 @@
 </svelte:head>
 
 <div {...stylex.attrs(styles.shell)}>
+  <a href="#main-content" data-skip-link>Skip to main content</a>
   {#snippet githubLink(showTitle: boolean)}
     <a
       href="https://github.com/nerhZ/PokeRemote"
@@ -249,7 +270,10 @@
       {/if}
       <button
         type="button"
-        onclick={() => (railCollapsed = !railCollapsed)}
+        onclick={() => {
+          railCollapsed = !railCollapsed;
+          setRailCollapsed(railCollapsed);
+        }}
         aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
         title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
         {...stylex.attrs(styles.collapseBtn)}
@@ -270,6 +294,7 @@
             {@const href = resolve(item.href)}
             <a
               {href}
+              aria-current={isActive(href) ? "page" : undefined}
               title={railCollapsed ? item.label : undefined}
               {...stylex.attrs(
                 shared.navLink,
@@ -319,6 +344,11 @@
 
   <!-- Main Workspace Column -->
   <div {...stylex.attrs(styles.contentCol)}>
+    <div
+      bind:this={topSentinel}
+      aria-hidden="true"
+      {...stylex.attrs(styles.scrollSentinel)}
+    ></div>
     <header {...stylex.attrs(styles.header)}>
       <div {...stylex.attrs(styles.topBar)}>
         <div {...stylex.attrs(styles.mobileBrand)}>
@@ -360,8 +390,8 @@
           {@render themeToggle(false)}
           {@render githubLink(false)}
           <button
-            bind:this={menuButton}
-            onclick={() => (mobileOpen = !mobileOpen)}
+            type="button"
+            popovertarget="mobile-nav-menu"
             {...stylex.attrs(
               shared.navLink,
               styles.iconLink,
@@ -375,15 +405,24 @@
         </div>
       </div>
 
-      {#if mobileOpen}
-        <div bind:this={mobileMenu} {...stylex.attrs(styles.mobileMenu)}>
+      <nav
+        id="mobile-nav-menu"
+        bind:this={mobileMenu}
+        popover="auto"
+        data-popover="mobile-menu"
+        aria-label="Mobile navigation"
+        ontoggle={(e) => (mobileOpen = e.newState === "open")}
+        {...stylex.attrs(styles.mobileMenu)}
+      >
+        <div {...stylex.attrs(styles.mobileMenuInner)}>
           {#each navSections as section}
             <p {...stylex.attrs(styles.menuLabel)}>{section.label}</p>
             {#each section.items as item}
               {@const href = resolve(item.href)}
               <a
                 {href}
-                onclick={() => (mobileOpen = false)}
+                aria-current={isActive(href) ? "page" : undefined}
+                onclick={() => mobileMenu?.hidePopover()}
                 {...stylex.attrs(
                   shared.navLink,
                   isActive(href) && shared.navLinkActive,
@@ -397,7 +436,7 @@
             {/each}
           {/each}
 
-          <SpriteToggle mobile onclick={() => (mobileOpen = false)} />
+          <SpriteToggle mobile onclick={() => mobileMenu?.hidePopover()} />
 
           <p {...stylex.attrs(styles.shortcuts)}>
             <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
@@ -405,16 +444,23 @@
             <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random
           </p>
         </div>
-      {/if}
+      </nav>
     </header>
 
-    <main {...stylex.attrs(styles.main)}>
+    <main
+      id="main-content"
+      bind:this={mainEl}
+      tabindex="-1"
+      {...stylex.attrs(styles.main)}
+    >
       <LoadingBar />
       {@render children()}
     </main>
 
     {#if showTop}
       <button
+        bind:this={topBtn}
+        type="button"
         onclick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
         {...stylex.attrs(styles.toTop)}
         aria-label="Back to top"

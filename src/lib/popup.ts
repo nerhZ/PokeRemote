@@ -69,3 +69,37 @@ export function onDismiss(
     document.removeEventListener("pointerdown", onPointerDown);
   };
 }
+
+/**
+ * Fallback light-dismiss for modal `<dialog closedby="any">` in browsers that
+ * do not yet support `closedby` (e.g. Safari). Requires both press and release
+ * outside the dialog box so text-selection drags onto the backdrop do not
+ * accidentally dismiss.
+ */
+export function polyfillDialogLightDismiss(
+  dialog: HTMLDialogElement,
+): () => void {
+  if ("closedBy" in HTMLDialogElement.prototype) return () => {};
+  const outside = (e: PointerEvent) => {
+    const r = dialog.getBoundingClientRect();
+    return (
+      e.clientX < r.left ||
+      e.clientX > r.right ||
+      e.clientY < r.top ||
+      e.clientY > r.bottom
+    );
+  };
+  let pressedOutside = false;
+  function onPointerDown(e: PointerEvent) {
+    pressedOutside = outside(e);
+  }
+  function onPointerUp(e: PointerEvent) {
+    if (pressedOutside && outside(e) && dialog.open) dialog.close();
+  }
+  dialog.addEventListener("pointerdown", onPointerDown);
+  dialog.addEventListener("pointerup", onPointerUp);
+  return () => {
+    dialog.removeEventListener("pointerdown", onPointerDown);
+    dialog.removeEventListener("pointerup", onPointerUp);
+  };
+}

@@ -20,7 +20,7 @@ const API_BASE = "https://pokeapi.co/api/v2";
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
 async function fetchJson(url: string): Promise<any> {
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
   if (!res.ok) throw new Error(`Request failed: ${url}`);
   return res.json();
 }
@@ -68,7 +68,9 @@ function memoizedNameList(
 }
 
 async function fetchPokemonResource(name: string): Promise<any> {
-  let response = await fetch(`${API_BASE}/pokemon/${name}`);
+  let response = await fetch(`${API_BASE}/pokemon/${name}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
   if (!response.ok) {
     // Some species have no /pokemon/{speciesName} resource; the default
     // variety carries a different name (basculin → basculin-red-striped,
@@ -79,7 +81,9 @@ async function fetchPokemonResource(name: string): Promise<any> {
       const variety = species.varieties?.find((v: any) => v.is_default)?.pokemon
         ?.name;
       if (variety) {
-        response = await fetch(`${API_BASE}/pokemon/${variety}`);
+        response = await fetch(`${API_BASE}/pokemon/${variety}`, {
+          signal: AbortSignal.timeout(30_000),
+        });
       }
     } catch {}
   }

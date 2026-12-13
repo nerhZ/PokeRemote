@@ -3,6 +3,9 @@ import { tokens } from "../../lib/styles/tokens.stylex";
 
 export const styles = stylex.create({
   shell: {
+    minHeight: "calc(100dvh - 3.5rem)",
+    display: "flex",
+    flexDirection: "column",
     paddingInline: "1rem",
     paddingBlock: "0.5rem",
     "@media (min-width: 48rem)": {
@@ -33,7 +36,8 @@ export const styles = stylex.create({
   scroll: {
     marginInline: "auto",
     width: "100%",
-    overflowX: "auto",
+    maxHeight: "calc(100dvh - 11rem)",
+    overflow: "auto",
     borderRadius: "1rem",
     borderWidth: 1,
     borderStyle: "solid",
@@ -43,11 +47,14 @@ export const styles = stylex.create({
     display: "grid",
     minWidth: "65rem",
     gridTemplateColumns: "8.5rem repeat(18, minmax(3.25rem, 1fr))",
+    gridTemplateRows:
+      "clamp(1.875rem, 4.5dvh, 3.25rem) repeat(18, clamp(1.45rem, calc((100dvh - 15.5rem) / 18), 2.75rem))",
   },
   corner: {
     position: "sticky",
+    top: 0,
     left: 0,
-    zIndex: 10,
+    zIndex: 20,
     padding: "0.5rem",
     backgroundColor: tokens.card,
   },
@@ -56,6 +63,10 @@ export const styles = stylex.create({
     maxWidth: "min(24rem, calc(100vw - 2rem))",
   },
   chartHeader: {
+    position: "sticky",
+    top: 0,
+    zIndex: 15,
+    backgroundColor: tokens.card,
     display: "flex",
     alignItems: "flex-end",
     justifyContent: "center",
@@ -139,6 +150,7 @@ export const styles = stylex.create({
     display: "flex",
     alignItems: "flex-end",
     justifyContent: "center",
+    fontSize: "clamp(9px, 1.3dvh, 13px)",
   },
   headerHighlight: {
     backgroundColor: `color-mix(in srgb, ${tokens.accent} 18%, ${tokens.card})`,
@@ -150,6 +162,7 @@ export const styles = stylex.create({
     cursor: "pointer",
     alignItems: "center",
     paddingInline: "0.5rem",
+    fontSize: "clamp(9px, 1.3dvh, 13px)",
   },
   rowHighlight: {
     backgroundColor: `color-mix(in srgb, ${tokens.accent} 18%, ${tokens.card})`,
@@ -158,6 +171,9 @@ export const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    borderWidth: 0,
+    padding: 0,
+    fontSize: "clamp(11px, 1.6dvh, 16px)",
     fontWeight: 700,
     cursor: "pointer",
     transitionProperty: "opacity, outline-color",

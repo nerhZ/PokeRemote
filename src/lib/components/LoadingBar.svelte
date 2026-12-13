@@ -17,7 +17,9 @@
 </script>
 
 {#if visible}
-  <div {...stylex.attrs(styles.track)}>
-    <div {...stylex.attrs(styles.fill)}></div>
-  </div>
+  <progress
+    aria-label="Loading page"
+    data-progress="indeterminate"
+    {...stylex.attrs(styles.bar)}
+  ></progress>
 {/if}

@@ -5,7 +5,7 @@ import { tokens } from "../lib/styles/tokens.stylex";
 export const styles = stylex.create({
   shell: {
     display: "flex",
-    minHeight: "100vh",
+    minHeight: "100dvh",
     backgroundColor: tokens.bg,
     backgroundImage: tokens.appBgImage,
     backgroundSize: "20px 20px",
@@ -21,7 +21,7 @@ export const styles = stylex.create({
     },
     position: "sticky",
     top: 0,
-    height: "100vh",
+    height: "100svh",
     width: "14.5rem",
     flexShrink: 0,
     flexDirection: "column",
@@ -145,11 +145,20 @@ export const styles = stylex.create({
   },
   // Main content column (right of left rail)
   contentCol: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
     minWidth: 0,
-    minHeight: "100vh",
+    minHeight: "100dvh",
+  },
+  scrollSentinel: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    width: "1px",
+    height: "400px",
+    pointerEvents: "none",
   },
   // Top bar (desktop utility bar + mobile header)
   header: {
@@ -247,18 +256,19 @@ export const styles = stylex.create({
     },
   },
   mobileMenu: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "0.2rem",
     borderTopWidth: 1,
     borderTopStyle: "solid",
     borderTopColor: tokens.border,
     backgroundColor: tokens.surface,
+    color: tokens.text,
     paddingInline: "1rem",
     paddingBlock: "0.75rem",
-    "@media (min-width: 64rem)": {
-      display: "none",
-    },
+    boxShadow: tokens.shadow3,
+  },
+  mobileMenuInner: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.2rem",
   },
   menuLabel: {
     display: "flex",
@@ -296,8 +306,8 @@ export const styles = stylex.create({
   },
   toTop: {
     position: "fixed",
-    right: "1.25rem",
-    bottom: "4.75rem",
+    right: "calc(1.25rem + env(safe-area-inset-right, 0px))",
+    bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))",
     zIndex: 40,
     display: "flex",
     height: "2.5rem",

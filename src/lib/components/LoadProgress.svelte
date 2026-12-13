@@ -1,7 +1,6 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
   import Pokeball from "./Pokeball.svelte";
-  import { dynamic } from "../styles/dynamic.stylex";
   import { styles } from "./LoadProgress.styles";
 
   let {
@@ -25,14 +24,13 @@
     <p {...stylex.attrs(styles.label)}>
       Loading {done} / {total}{noun ? ` ${noun}` : ""}...
     </p>
-    <div {...stylex.attrs(styles.track)}>
-      <div
-        {...stylex.attrs(
-          styles.fill,
-          dynamic.width(`${(done / (total || 1)) * 100}%`),
-        )}
-      ></div>
-    </div>
+    <progress
+      value={done}
+      max={total}
+      aria-label={`Loading ${done} of ${total}${noun ? ` ${noun}` : ""}`}
+      data-progress="determinate"
+      {...stylex.attrs(styles.progress)}
+    ></progress>
   {:else if children}
     {@render children()}
   {/if}

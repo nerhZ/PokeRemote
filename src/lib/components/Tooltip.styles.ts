@@ -9,9 +9,8 @@ export const styles = stylex.create({
     cursor: "default",
   },
   popup: {
-    pointerEvents: "none",
+    pointerEvents: "auto",
     position: "fixed",
-    zIndex: 9999,
     width: "16rem",
     borderRadius: motion.radiusControl,
     borderWidth: 1,

@@ -22,6 +22,7 @@
   import Skeleton from "#lib/components/Skeleton.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import { teamDock } from "#lib/team-dock.svelte.js";
+  import { tabListKeydown } from "#lib/utils.js";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
@@ -142,6 +143,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>Stat Rankings — PokéRemote</title>
+</svelte:head>
+
 <div {...stylex.attrs(shared.toolShell, styles.shell)}>
   <div {...stylex.attrs(shared.toolHero)}>
     <h1 {...stylex.attrs(shared.toolHeroTitle)}>Stat Rankings</h1>
@@ -151,9 +156,25 @@
     </p>
   </div>
 
-  <div {...stylex.attrs(styles.statTabs)}>
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div
+    role="tablist"
+    aria-label="Ranking stat"
+    onkeydown={(e) =>
+      tabListKeydown(
+        e,
+        stats.map((s) => s.key),
+        activeStat,
+        (next) => (activeStat = next),
+      )}
+    {...stylex.attrs(styles.statTabs)}
+  >
     {#each stats as s}
       <button
+        type="button"
+        role="tab"
+        aria-selected={activeStat === s.key}
+        tabindex={activeStat === s.key ? 0 : -1}
         onclick={() => (activeStat = s.key)}
         {...stylex.attrs(
           styles.statTab,
@@ -165,6 +186,7 @@
 
   <div {...stylex.attrs(styles.filterBar)}>
     <select
+      data-branded
       bind:value={typeFilter}
       aria-label="Filter by type"
       {...stylex.attrs(styles.filterSelect)}
@@ -175,6 +197,7 @@
       {/each}
     </select>
     <select
+      data-branded
       bind:value={genFilter}
       aria-label="Filter by generation"
       {...stylex.attrs(styles.filterSelect)}
@@ -185,6 +208,7 @@
       {/each}
     </select>
     <select
+      data-branded
       bind:value={limit}
       aria-label="Number of entries"
       {...stylex.attrs(styles.filterSelect)}
@@ -312,6 +336,7 @@
         {@const inDock = teamDock.has(entry.id)}
         <a
           href={resolve(`pokemon/${entry.name}`)}
+          data-defer={i >= 18 ? "row" : undefined}
           {...stylex.attrs(styles.item, stylex.defaultMarker())}
         >
           <span {...stylex.attrs(styles.medal, medalStyle(i))}>#{i + 1}</span>

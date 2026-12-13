@@ -6,12 +6,12 @@ export const styles = stylex.create({
   wrapper: {
     position: "fixed",
     right: {
-      default: "0.75rem",
+      default: "calc(0.75rem + env(safe-area-inset-right, 0px))",
       "@media (min-width: 64rem)": "1.25rem",
     },
-    bottom: "0.75rem",
+    bottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))",
     left: {
-      default: "0.75rem",
+      default: "calc(0.75rem + env(safe-area-inset-left, 0px))",
       "@media (min-width: 64rem)": "15.25rem",
     },
     zIndex: 60,
@@ -88,13 +88,13 @@ export const styles = stylex.create({
   },
   slotRemove: {
     position: "absolute",
-    top: "-0.3rem",
-    right: "-0.3rem",
+    top: "-0.35rem",
+    right: "-0.35rem",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    width: "1.05rem",
-    height: "1.05rem",
+    width: "1.25rem",
+    height: "1.25rem",
     borderRadius: "9999px",
     borderWidth: 1,
     borderStyle: "solid",

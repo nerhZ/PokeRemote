@@ -10,19 +10,10 @@
   import Tooltip from "#lib/components/Tooltip.svelte";
   import TypePopup from "#lib/components/TypePopup.svelte";
   import TypeBadge from "#lib/components/TypeBadge.svelte";
-  import FitViewport from "#lib/components/FitViewport.svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../lib/styles/dynamic.stylex";
   import { styles } from "./styles";
-
-  let heroRef = $state<HTMLElement | undefined>();
-  let dualRef = $state<HTMLElement | undefined>();
-  let legendRef = $state<HTMLElement | undefined>();
-  let headerHeight = $state(40);
-  let rowHeight = $state(36);
-  let cellFont = $state(13);
-  let labelFont = $state(10);
 
   let hoverRow = $state<string | null>(null);
   let hoverCol = $state<string | null>(null);
@@ -61,24 +52,6 @@
     }
   }
 
-  /** Size the chart rows to the available viewport space (via FitViewport). */
-  function fitChart(pageH: number) {
-    const heroH = heroRef?.getBoundingClientRect().height ?? 0;
-    const dualH = dualRef?.getBoundingClientRect().height ?? 0;
-    const legendH = legendRef?.getBoundingClientRect().height ?? 0;
-    // fixed spacing: page py (16) + hero mb (12) + dual mb (12) + legend mt (12) + chart borders (2)
-    const avail = pageH - heroH - dualH - legendH - 54;
-    headerHeight = Math.min(52, Math.max(30, Math.round(avail * 0.06)));
-    rowHeight = Math.max(22, Math.floor((avail - headerHeight) / 18));
-    cellFont = Math.min(16, Math.max(11, Math.round(rowHeight * 0.5)));
-    labelFont = Math.min(13, Math.max(9, Math.round(rowHeight * 0.42)));
-  }
-
-  /** Safety: if the document still overflows, shrink rows to fit exactly. */
-  function shrinkChart(px: number) {
-    rowHeight = Math.max(22, rowHeight - Math.ceil(px / 18));
-  }
-
   function multOf(att: string, def: string): number {
     return TYPE_CHART[att]?.[def] ?? 1;
   }
@@ -89,17 +62,14 @@
     if (m < 1) return styles.cellResist;
     return styles.cellNeutral;
   }
-
-  let fitDeps = $derived([dualType1, dualType2]);
 </script>
 
-<FitViewport
-  sx={styles.shell}
-  deps={fitDeps}
-  onMeasure={fitChart}
-  onOverflow={shrinkChart}
->
-  <div bind:this={heroRef} {...stylex.attrs(shared.toolHero, styles.hero)}>
+<svelte:head>
+  <title>Type Chart — PokéRemote</title>
+</svelte:head>
+
+<div {...stylex.attrs(styles.shell)}>
+  <div {...stylex.attrs(shared.toolHero, styles.hero)}>
     <h1 {...stylex.attrs(shared.toolHeroTitle, styles.title)}>Type Chart</h1>
     <p {...stylex.attrs(shared.toolHeroText, styles.subtitle)}>
       Row attacks column. Hover to highlight crosshairs, click any header or
@@ -107,9 +77,10 @@
     </p>
   </div>
 
-  <div bind:this={dualRef} {...stylex.attrs(styles.dualBar)}>
+  <div {...stylex.attrs(styles.dualBar)}>
     <span {...stylex.attrs(styles.dualLabel)}>Dual-Type Defender:</span>
     <select
+      data-branded
       bind:value={dualType1}
       aria-label="First defending type"
       {...stylex.attrs(styles.dualSelect)}
@@ -120,6 +91,7 @@
       {/each}
     </select>
     <select
+      data-branded
       bind:value={dualType2}
       aria-label="Second defending type"
       {...stylex.attrs(styles.dualSelect)}
@@ -200,18 +172,19 @@
     {/if}
   </div>
 
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_static_element_interactions -->
   <div
     {...stylex.attrs(styles.scroll)}
+    tabindex="0"
+    role="region"
+    aria-label="Type effectiveness chart"
     onmouseleave={() => {
       hoverRow = null;
       hoverCol = null;
     }}
   >
     <div {...stylex.attrs(styles.grid)}>
-      <div
-        {...stylex.attrs(styles.corner, dynamic.height(`${headerHeight}px`))}
-      ></div>
+      <div {...stylex.attrs(styles.corner)}></div>
       {#each ALL_TYPES as def}
         <Tooltip
           position="bottom"
@@ -219,7 +192,6 @@
           hostSx={[
             styles.chartHeader,
             activeCol === def && styles.headerHighlight,
-            dynamic.height(`${headerHeight}px`),
           ]}
         >
           {#snippet popup()}
@@ -233,10 +205,7 @@
                 hoverCol = def;
                 hoverRow = null;
               }}
-              {...stylex.attrs(
-                styles.headerButton,
-                dynamic.fontSize(`${labelFont}px`),
-              )}
+              {...stylex.attrs(styles.headerButton)}
               title={`Click to pin ${formatName(def)} defender column`}
             >
               <span
@@ -253,11 +222,7 @@
         <Tooltip
           position="top"
           popupSx={styles.chartTooltip}
-          hostSx={[
-            styles.chartRow,
-            activeRow === att && styles.rowHighlight,
-            dynamic.height(`${rowHeight}px`),
-          ]}
+          hostSx={[styles.chartRow, activeRow === att && styles.rowHighlight]}
         >
           {#snippet popup()}
             <TypePopup type={att} />
@@ -270,10 +235,7 @@
                 hoverRow = att;
                 hoverCol = null;
               }}
-              {...stylex.attrs(
-                styles.rowButton,
-                dynamic.fontSize(`${labelFont}px`),
-              )}
+              {...stylex.attrs(styles.rowButton)}
               title={`Click to pin ${formatName(att)} attacker row`}
             >
               <span
@@ -291,32 +253,32 @@
           {@const inCol = activeCol === def}
           {@const isCross = inRow || inCol}
           {@const isExact = inRow && inCol}
-          <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-          <div
+          <button
+            type="button"
             onmouseenter={() => {
               hoverRow = att;
               hoverCol = def;
             }}
             onclick={() => togglePinCell(att, def)}
+            aria-pressed={isExact}
+            aria-label={`${formatName(att)} attacking ${formatName(def)}: ${multiplierLabel(m)}`}
             {...stylex.attrs(
               styles.cell,
               cellStyle(m),
               hasHighlight && !isCross && styles.cellDimmed,
               isCross && !isExact && styles.cellCrosshair,
               isExact && styles.cellFocused,
-              dynamic.height(`${rowHeight}px`),
-              dynamic.fontSize(`${cellFont}px`),
             )}
             title="{formatName(att)} vs {formatName(def)}: {multiplierLabel(m)}"
           >
             {multiplierLabel(m)}
-          </div>
+          </button>
         {/each}
       {/each}
     </div>
   </div>
 
-  <div bind:this={legendRef} {...stylex.attrs(styles.legend)}>
+  <div {...stylex.attrs(styles.legend)}>
     <span {...stylex.attrs(styles.legendItem)}
       ><span {...stylex.attrs(styles.legendSwatchRed)}></span> Super effective (2×)</span
     >
@@ -335,4 +297,4 @@
       dual-type defenders.</span
     >
   </div>
-</FitViewport>
+</div>

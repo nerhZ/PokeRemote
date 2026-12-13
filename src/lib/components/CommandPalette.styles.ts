@@ -3,24 +3,16 @@ import { motion } from "../styles/motion.stylex";
 import { tokens } from "../styles/tokens.stylex";
 
 export const styles = stylex.create({
-  backdrop: {
-    position: "fixed",
-    inset: 0,
-    zIndex: 120,
-    display: "flex",
-    alignItems: "flex-start",
-    justifyContent: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    backdropFilter: "blur(6px)",
-    paddingInline: "1rem",
-    paddingTop: {
+  dialog: {
+    width: "calc(100% - 2rem)",
+    maxWidth: "36rem",
+    marginInline: "auto",
+    marginBottom: "auto",
+    marginTop: {
       default: "4rem",
       "@media (min-width: 48rem)": "7rem",
     },
-  },
-  dialog: {
-    width: "100%",
-    maxWidth: "36rem",
+    padding: 0,
     overflow: "hidden",
     borderRadius: motion.radiusPanel,
     borderWidth: 1,

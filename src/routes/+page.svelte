@@ -96,6 +96,9 @@
     if (untrack(() => page.url.searchParams.get("type"))) return;
     if (untrack(() => page.url.searchParams.get("gen"))) return;
     if (untrack(() => page.url.searchParams.get("special"))) return;
+    if (untrack(() => page.url.searchParams.get("q"))) return;
+    if (untrack(() => page.url.searchParams.get("sort"))) return;
+    if (untrack(() => page.url.searchParams.get("view"))) return;
     const sq = untrack(() => searchQuery);
     const sf = untrack(() => showFavoritesOnly);
     if (sq || sf) {
@@ -104,7 +107,68 @@
     }
     if (untrack(() => activeGens.length > 0)) activeGens = [];
     if (untrack(() => special)) special = "";
+    if (untrack(() => sortBy !== "id-asc")) sortBy = "id-asc";
   });
+
+  let lastQParam = "";
+  $effect(() => {
+    const qParam = page.url.searchParams.get("q") ?? "";
+    if (qParam === lastQParam) return;
+    lastQParam = qParam;
+    searchQuery = qParam;
+  });
+
+  let lastSortParam = "";
+  $effect(() => {
+    const sParam = page.url.searchParams.get("sort") ?? "";
+    if (sParam === lastSortParam) return;
+    lastSortParam = sParam;
+    sortBy = sParam || "id-asc";
+  });
+
+  let lastViewParam = "";
+  $effect(() => {
+    const vParam = page.url.searchParams.get("view") ?? "";
+    if (vParam === lastViewParam) return;
+    lastViewParam = vParam;
+    viewMode = vParam === "compact" || vParam === "table" ? vParam : "grid";
+  });
+
+  let searchSyncMounted = false;
+  $effect(() => {
+    const q = searchQuery;
+    if (!searchSyncMounted) {
+      searchSyncMounted = true;
+      return;
+    }
+    const trimmed = q.trim();
+    const timer = setTimeout(() => {
+      if (trimmed === lastQParam) return;
+      lastQParam = trimmed;
+      const params = new URLSearchParams();
+      if (trimmed) params.set("q", trimmed);
+      sync.pushMerged(params, trimmed ? [] : ["q"]);
+    }, 200);
+    return () => clearTimeout(timer);
+  });
+
+  function setSortBy(next: string) {
+    sortBy = next;
+    const param = next === "id-asc" ? "" : next;
+    lastSortParam = param;
+    const params = new URLSearchParams();
+    if (param) params.set("sort", param);
+    sync.pushMerged(params, param ? [] : ["sort"]);
+  }
+
+  function setViewMode(next: "grid" | "compact" | "table") {
+    viewMode = next;
+    const param = next === "grid" ? "" : next;
+    lastViewParam = param;
+    const params = new URLSearchParams();
+    if (param) params.set("view", param);
+    sync.pushMerged(params, param ? [] : ["view"]);
+  }
 
   let lastTypeParam = "";
   $effect(() => {
@@ -325,31 +389,89 @@
       favs: showFavoritesOnly,
       special,
     });
-    const sorted = [...result];
-    if (sortBy === "id-asc") sorted.sort((a, b) => a.id - b.id);
-    else if (sortBy === "id-desc") sorted.sort((a, b) => b.id - a.id);
-    else if (sortBy === "name-asc")
-      sorted.sort((a, b) => a.name.localeCompare(b.name));
-    else if (sortBy === "name-desc")
-      sorted.sort((a, b) => b.name.localeCompare(a.name));
-    else if (sortBy === "bst-desc")
-      sorted.sort((a, b) => (b.bst ?? 0) - (a.bst ?? 0) || a.id - b.id);
-    else if (sortBy === "bst-asc")
-      sorted.sort((a, b) => (a.bst ?? 0) - (b.bst ?? 0) || a.id - b.id);
-    else if (sortBy === "hp-desc")
-      sorted.sort((a, b) => statAt(b, 0) - statAt(a, 0) || a.id - b.id);
-    else if (sortBy === "atk-desc")
-      sorted.sort((a, b) => statAt(b, 1) - statAt(a, 1) || a.id - b.id);
-    else if (sortBy === "def-desc")
-      sorted.sort((a, b) => statAt(b, 2) - statAt(a, 2) || a.id - b.id);
-    else if (sortBy === "spa-desc")
-      sorted.sort((a, b) => statAt(b, 3) - statAt(a, 3) || a.id - b.id);
-    else if (sortBy === "spd-desc")
-      sorted.sort((a, b) => statAt(b, 4) - statAt(a, 4) || a.id - b.id);
-    else if (sortBy === "spe-desc")
-      sorted.sort((a, b) => statAt(b, 5) - statAt(a, 5) || a.id - b.id);
-    return sorted;
+    if (sortBy === "id-asc") return result.toSorted((a, b) => a.id - b.id);
+    if (sortBy === "id-desc") return result.toSorted((a, b) => b.id - a.id);
+    if (sortBy === "name-asc")
+      return result.toSorted((a, b) => a.name.localeCompare(b.name));
+    if (sortBy === "name-desc")
+      return result.toSorted((a, b) => b.name.localeCompare(a.name));
+    if (sortBy === "bst-desc")
+      return result.toSorted(
+        (a, b) => (b.bst ?? 0) - (a.bst ?? 0) || a.id - b.id,
+      );
+    if (sortBy === "bst-asc")
+      return result.toSorted(
+        (a, b) => (a.bst ?? 0) - (b.bst ?? 0) || a.id - b.id,
+      );
+    if (sortBy === "hp-desc")
+      return result.toSorted(
+        (a, b) => statAt(b, 0) - statAt(a, 0) || a.id - b.id,
+      );
+    if (sortBy === "hp-asc")
+      return result.toSorted(
+        (a, b) => statAt(a, 0) - statAt(b, 0) || a.id - b.id,
+      );
+    if (sortBy === "atk-desc")
+      return result.toSorted(
+        (a, b) => statAt(b, 1) - statAt(a, 1) || a.id - b.id,
+      );
+    if (sortBy === "atk-asc")
+      return result.toSorted(
+        (a, b) => statAt(a, 1) - statAt(b, 1) || a.id - b.id,
+      );
+    if (sortBy === "def-desc")
+      return result.toSorted(
+        (a, b) => statAt(b, 2) - statAt(a, 2) || a.id - b.id,
+      );
+    if (sortBy === "def-asc")
+      return result.toSorted(
+        (a, b) => statAt(a, 2) - statAt(b, 2) || a.id - b.id,
+      );
+    if (sortBy === "spa-desc")
+      return result.toSorted(
+        (a, b) => statAt(b, 3) - statAt(a, 3) || a.id - b.id,
+      );
+    if (sortBy === "spa-asc")
+      return result.toSorted(
+        (a, b) => statAt(a, 3) - statAt(b, 3) || a.id - b.id,
+      );
+    if (sortBy === "spd-desc")
+      return result.toSorted(
+        (a, b) => statAt(b, 4) - statAt(a, 4) || a.id - b.id,
+      );
+    if (sortBy === "spd-asc")
+      return result.toSorted(
+        (a, b) => statAt(a, 4) - statAt(b, 4) || a.id - b.id,
+      );
+    if (sortBy === "spe-desc")
+      return result.toSorted(
+        (a, b) => statAt(b, 5) - statAt(a, 5) || a.id - b.id,
+      );
+    if (sortBy === "spe-asc")
+      return result.toSorted(
+        (a, b) => statAt(a, 5) - statAt(b, 5) || a.id - b.id,
+      );
+    return result;
   });
+
+  function toggleStatSort(stat: string) {
+    setSortBy(sortBy === `${stat}-desc` ? `${stat}-asc` : `${stat}-desc`);
+  }
+
+  function ariaSortDir(
+    ascKey: string,
+    descKey: string,
+  ): "ascending" | "descending" | "none" {
+    if (sortBy === ascKey) return "ascending";
+    if (sortBy === descKey) return "descending";
+    return "none";
+  }
+
+  function sortIndicator(ascKey: string, descKey: string): string {
+    if (sortBy === ascKey) return " ↑";
+    if (sortBy === descKey) return " ↓";
+    return "";
+  }
 
   let activeFilterCount = $derived(
     activeTypes.length +
@@ -366,11 +488,19 @@
     activeTypes = [];
     activeGens = [];
     special = "";
+    sortBy = "id-asc";
     lastTypeParam = "";
     lastGenParam = "";
     lastSpecialParam = "";
-    sync.clearPageState();
-    sync.push(new URLSearchParams());
+    lastQParam = "";
+    lastSortParam = "";
+    const params = new URLSearchParams();
+    if (viewMode !== "grid") {
+      params.set("view", viewMode);
+    } else {
+      sync.clearPageState();
+    }
+    sync.push(params);
   }
 
   function statHeatColor(val: number): string {
@@ -381,13 +511,17 @@
   }
 </script>
 
+<svelte:head>
+  <title>Pokédex — PokéRemote</title>
+</svelte:head>
+
 <div {...stylex.attrs(styles.root)}>
   <div {...stylex.attrs(styles.container)}>
     <!-- Compact Hardware Command Bar -->
     <div {...stylex.attrs(styles.commandBar)}>
       <div {...stylex.attrs(styles.telemetry)}>
         <span {...stylex.attrs(styles.led)}></span>
-        <span
+        <span role="status" aria-live="polite"
           >DEX // {filtered.length}/{allPokemon.length || TOTAL_SPECIES}</span
         >
       </div>
@@ -398,12 +532,24 @@
         </div>
         <input
           data-global-search
+          data-custom-clear
           type="search"
           placeholder="Search Pokémon name, form, or #..."
           aria-label="Search Pokémon by name or number"
           bind:value={searchQuery}
           {...stylex.attrs(styles.searchInput)}
         />
+        {#if searchQuery}
+          <button
+            type="button"
+            data-hit-expand
+            onclick={() => (searchQuery = "")}
+            aria-label="Clear search"
+            {...stylex.attrs(styles.searchClearBtn)}
+          >
+            <Icon name="close" size="xs" />
+          </button>
+        {/if}
       </div>
 
       <div {...stylex.attrs(styles.controlsGroup)}>
@@ -437,7 +583,9 @@
         </button>
 
         <select
-          bind:value={sortBy}
+          data-branded
+          value={sortBy}
+          onchange={(e) => setSortBy(e.currentTarget.value)}
           aria-label="Sort Pokémon"
           {...stylex.attrs(styles.sortSelect)}
         >
@@ -462,9 +610,10 @@
         >
           <button
             type="button"
-            onclick={() => (viewMode = "grid")}
+            onclick={() => setViewMode("grid")}
             title="Card grid"
             aria-label="Card grid"
+            aria-pressed={viewMode === "grid"}
             {...stylex.attrs(
               styles.viewBtn,
               viewMode === "grid" && styles.viewBtnActive,
@@ -474,9 +623,10 @@
           </button>
           <button
             type="button"
-            onclick={() => (viewMode = "compact")}
+            onclick={() => setViewMode("compact")}
             title="Compact grid"
             aria-label="Compact grid"
+            aria-pressed={viewMode === "compact"}
             {...stylex.attrs(
               styles.viewBtn,
               viewMode === "compact" && styles.viewBtnActive,
@@ -486,9 +636,10 @@
           </button>
           <button
             type="button"
-            onclick={() => (viewMode = "table")}
+            onclick={() => setViewMode("table")}
             title="Stats table"
             aria-label="Stats table"
+            aria-pressed={viewMode === "table"}
             {...stylex.attrs(
               styles.viewBtn,
               viewMode === "table" && styles.viewBtnActive,
@@ -513,7 +664,7 @@
     {#if recent.length > 0 && !showFavoritesOnly}
       <div {...stylex.attrs(styles.recentSection)}>
         <span {...stylex.attrs(styles.recentTitle)}>Recent</span>
-        <div {...stylex.attrs(styles.recentRow)}>
+        <div data-scroll-fade="x" {...stylex.attrs(styles.recentRow)}>
           {#each recent as r}
             <a
               href={resolve(`pokemon/${r.name}`)}
@@ -674,48 +825,90 @@
             onaction={resetFilters}
           />
         {:else if viewMode === "table"}
-          <div {...stylex.attrs(styles.tableWrap)}>
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+          <div
+            tabindex="0"
+            role="region"
+            aria-label="Pokémon stats table"
+            {...stylex.attrs(styles.tableWrap)}
+          >
             <table {...stylex.attrs(styles.table)}>
+              <caption data-sr-only>Pokémon base stats</caption>
               <thead>
                 <tr>
-                  <th {...stylex.attrs(styles.th)}>
+                  <th
+                    scope="col"
+                    aria-sort={ariaSortDir("id-asc", "id-desc")}
+                    {...stylex.attrs(styles.th, styles.thSticky)}
+                  >
                     <button
                       type="button"
                       onclick={() =>
-                        (sortBy = sortBy === "id-asc" ? "id-desc" : "id-asc")}
-                      {...stylex.attrs(styles.thBtn)}>#</button
+                        setSortBy(sortBy === "id-asc" ? "id-desc" : "id-asc")}
+                      {...stylex.attrs(styles.thBtn)}
+                      >#{sortIndicator("id-asc", "id-desc")}</button
                     >
                   </th>
-                  <th {...stylex.attrs(styles.th)}>
+                  <th
+                    scope="col"
+                    aria-sort={ariaSortDir("name-asc", "name-desc")}
+                    {...stylex.attrs(styles.th, styles.thStickyTopLeft)}
+                  >
                     <button
                       type="button"
                       onclick={() =>
-                        (sortBy =
-                          sortBy === "name-asc" ? "name-desc" : "name-asc")}
-                      {...stylex.attrs(styles.thBtn)}>Pokémon</button
+                        setSortBy(
+                          sortBy === "name-asc" ? "name-desc" : "name-asc",
+                        )}
+                      {...stylex.attrs(styles.thBtn)}
+                      >Pokémon{sortIndicator("name-asc", "name-desc")}</button
                     >
                   </th>
-                  <th {...stylex.attrs(styles.th)}>Types</th>
-                  {#each [{ label: "HP", key: "hp-desc" }, { label: "ATK", key: "atk-desc" }, { label: "DEF", key: "def-desc" }, { label: "SPA", key: "spa-desc" }, { label: "SPD", key: "spd-desc" }, { label: "SPE", key: "spe-desc" }, { label: "BST", key: "bst-desc" }] as col}
-                    <th {...stylex.attrs(styles.th, styles.thNum)}>
+                  <th scope="col" {...stylex.attrs(styles.th, styles.thSticky)}
+                    >Types</th
+                  >
+                  {#each [{ label: "HP", key: "hp" }, { label: "ATK", key: "atk" }, { label: "DEF", key: "def" }, { label: "SPA", key: "spa" }, { label: "SPD", key: "spd" }, { label: "SPE", key: "spe" }, { label: "BST", key: "bst" }] as col}
+                    <th
+                      scope="col"
+                      aria-sort={ariaSortDir(
+                        `${col.key}-asc`,
+                        `${col.key}-desc`,
+                      )}
+                      {...stylex.attrs(
+                        styles.th,
+                        styles.thNum,
+                        styles.thSticky,
+                      )}
+                    >
                       <button
                         type="button"
-                        onclick={() => (sortBy = col.key)}
-                        {...stylex.attrs(styles.thBtn)}>{col.label}</button
+                        onclick={() => toggleStatSort(col.key)}
+                        {...stylex.attrs(styles.thBtn)}
+                        >{col.label}{sortIndicator(
+                          `${col.key}-asc`,
+                          `${col.key}-desc`,
+                        )}</button
                       >
                     </th>
                   {/each}
-                  <th {...stylex.attrs(styles.th, styles.thNum)}>Actions</th>
+                  <th
+                    scope="col"
+                    {...stylex.attrs(styles.th, styles.thNum, styles.thSticky)}
+                    >Actions</th
+                  >
                 </tr>
               </thead>
               <tbody>
-                {#each filtered as p (p.id)}
+                {#each filtered as p, i (p.id)}
                   {@const inDock = teamDock.has(p.id)}
-                  <tr {...stylex.attrs(styles.tr)}>
+                  <tr
+                    data-defer={i >= 25 ? "row" : undefined}
+                    {...stylex.attrs(styles.tr)}
+                  >
                     <td {...stylex.attrs(styles.td, styles.tdMono)}>
                       {formatId(p.id)}
                     </td>
-                    <td {...stylex.attrs(styles.td)}>
+                    <td {...stylex.attrs(styles.td, styles.tdStickyLeft)}>
                       <a
                         href={resolve(`pokemon/${p.name}`)}
                         {...stylex.attrs(styles.tablePokeLink)}
@@ -796,12 +989,19 @@
               {@const hasForms = (p.form_count ?? forms.length) > 1}
               <Popover
                 open={hasForms && expandedId === p.id}
-                onClose={() => (expandedId = null)}
+                align="end"
+                defer={i >= 20
+                  ? viewMode === "compact"
+                    ? "compact"
+                    : "card"
+                  : undefined}
+                onClose={() => {
+                  if (expandedId === p.id) expandedId = null;
+                }}
                 panelSx={styles.formsPanel}
               >
                 {#snippet trigger()}
-                  <a
-                    href={resolve(`pokemon/${p.name}`)}
+                  <article
                     {...stylex.attrs(
                       shared.pokeCard,
                       shared.cardEnter,
@@ -843,6 +1043,7 @@
                       <div {...stylex.attrs(styles.cardActionCol)}>
                         <button
                           type="button"
+                          data-hit-expand
                           onclick={(e) => onFav(e, p)}
                           {...stylex.attrs(
                             styles.cardIconBtn,
@@ -855,6 +1056,7 @@
                         </button>
                         <button
                           type="button"
+                          data-hit-expand
                           onclick={(e) => onInspect(e, p.name)}
                           {...stylex.attrs(styles.cardIconBtn)}
                           aria-label={`Quick inspect ${formatName(p.name)}`}
@@ -864,6 +1066,7 @@
                         </button>
                         <button
                           type="button"
+                          data-hit-expand
                           onclick={(e) => onDock(e, p)}
                           {...stylex.attrs(
                             styles.cardIconBtn,
@@ -897,6 +1100,7 @@
                       {#if hasForms}
                         <button
                           type="button"
+                          data-hit-expand
                           onclick={(e) => toggleForms(e, p.id)}
                           {...stylex.attrs(styles.formsBtn)}
                           >{forms.length} forms {expandedId === p.id
@@ -913,7 +1117,15 @@
                     >
                       <div {...stylex.attrs(styles.cardHeadRow)}>
                         <h3 {...stylex.attrs(styles.cardName)}>
-                          {formatName(p.name)}
+                          <a
+                            href={resolve(`pokemon/${p.name}`)}
+                            data-card-link
+                            {...stylex.attrs(styles.cardLink)}
+                          >
+                            <span {...stylex.attrs(styles.cardNameText)}
+                              >{formatName(p.name)}</span
+                            >
+                          </a>
                         </h3>
                         {#if p.bst}
                           <span {...stylex.attrs(styles.bstLabel)}>{p.bst}</span
@@ -922,12 +1134,14 @@
                       </div>
                       <div {...stylex.attrs(styles.typeRow)}>
                         {#each p.types || [] as type}
-                          <TypeBadge
-                            {type}
-                            size="xs"
-                            focusable={false}
-                            link={false}
-                          />
+                          <span {...stylex.attrs(styles.typeBadgeWrap)}>
+                            <TypeBadge
+                              {type}
+                              size="xs"
+                              focusable={false}
+                              link={false}
+                            />
+                          </span>
                         {/each}
                         <span
                           {...stylex.attrs(
@@ -946,7 +1160,7 @@
                         ),
                       )}
                     ></div>
-                  </a>
+                  </article>
                 {/snippet}
                 {#snippet panel()}
                   {#each forms as form}

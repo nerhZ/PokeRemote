@@ -207,9 +207,8 @@ export const styles = stylex.create({
     justifyContent: "center",
     gap: "1rem",
   },
-  dropdownWrap: {
+  difficultySelect: {
     width: "13rem",
-    textAlign: "left",
   },
   streak: {
     fontSize: "1.125rem",
@@ -231,6 +230,7 @@ export const styles = stylex.create({
   },
   silhouetteBox: {
     display: "flex",
+    height: "clamp(9.5rem, min(42dvh, 68vw), 27.5rem)",
     aspectRatio: "1 / 1",
     maxWidth: "100%",
     alignItems: "center",

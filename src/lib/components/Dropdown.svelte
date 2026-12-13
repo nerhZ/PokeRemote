@@ -2,7 +2,6 @@
   import * as stylex from "@stylexjs/stylex";
   import type { ButtonSx, PopupSx } from "#lib/styles/stylex-types.js";
   import { formatName } from "#lib/pokemon-types.js";
-  import { onDismiss } from "#lib/popup.js";
   import type { Snippet } from "svelte";
   import TypeBadge from "./TypeBadge.svelte";
   import { styles } from "./Dropdown.styles";
@@ -44,9 +43,12 @@
   } = $props();
 
   let host: HTMLElement | undefined = $state();
+  let panelEl: HTMLElement | undefined = $state();
+  let searchEl: HTMLInputElement | undefined = $state();
   let filter = $state("");
   let highlight = $state(0);
   const uid = $props.id();
+  const panelId = `dd-${uid}-panel`;
 
   const filteredOptions = $derived(
     searchable && filter.trim()
@@ -58,19 +60,45 @@
       : options,
   );
 
-  function toggle() {
-    open = !open;
+  function closePopover() {
+    if (panelEl?.matches(":popover-open")) {
+      panelEl.hidePopover();
+    } else {
+      open = false;
+    }
   }
 
   function pick(value: string) {
     onselect(value);
-    open = false;
+    closePopover();
   }
 
   function clear() {
     onclear?.();
-    open = false;
+    closePopover();
   }
+
+  // Sync external `open` changes and focus search input when opened.
+  $effect(() => {
+    const el = panelEl;
+    if (!el) return;
+    if (open) {
+      if (!el.matches(":popover-open")) {
+        try {
+          (
+            el as unknown as {
+              showPopover(opts?: { source?: Element }): void;
+            }
+          ).showPopover({ source: host });
+        } catch {
+          el.showPopover();
+        }
+      }
+      if (searchable) queueMicrotask(() => searchEl?.focus());
+    } else if (el.matches(":popover-open")) {
+      el.hidePopover();
+    }
+  });
 
   // Reset the filter and highlight whenever the panel (re)opens.
   $effect(() => {
@@ -87,6 +115,13 @@
     }
   });
 
+  $effect(() => {
+    if (!open || filteredOptions.length === 0) return;
+    panelEl
+      ?.querySelector<HTMLElement>(`#dd-${uid}-opt-${highlight}`)
+      ?.scrollIntoView({ block: "nearest" });
+  });
+
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -99,6 +134,7 @@
       highlight =
         (highlight + delta + filteredOptions.length) % filteredOptions.length;
     } else if (e.key === "Enter" && open) {
+      if (e.isComposing || e.keyCode === 229) return;
       const opt = filteredOptions[highlight];
       if (opt) {
         e.preventDefault();
@@ -106,17 +142,12 @@
       }
     }
   }
-
-  $effect(() => {
-    if (!open) return;
-    return onDismiss(host, () => (open = false));
-  });
 </script>
 
 <div bind:this={host} {...stylex.attrs(styles.host, sx)}>
   <button
     type="button"
-    onclick={toggle}
+    popovertarget={panelId}
     onkeydown={onKeydown}
     aria-haspopup="listbox"
     aria-expanded={open}
@@ -129,14 +160,22 @@
         (selected ? formatName(selected) : placeholder)}
     {/if}
   </button>
-  {#if open}
-    <div
-      role="listbox"
-      aria-label={placeholder}
-      {...stylex.attrs(styles.panel)}
-    >
+  <div
+    bind:this={panelEl}
+    id={panelId}
+    popover="auto"
+    data-popover="anchored"
+    ontoggle={(e) => {
+      open = e.newState === "open";
+    }}
+    role="listbox"
+    aria-label={placeholder}
+    {...stylex.attrs(styles.panel)}
+  >
+    {#if open}
       {#if searchable}
         <input
+          bind:this={searchEl}
           type="search"
           bind:value={filter}
           onkeydown={onKeydown}
@@ -186,6 +225,6 @@
             >{/if}
         </button>
       {/each}
-    </div>
-  {/if}
+    {/if}
+  </div>
 </div>

@@ -3,27 +3,29 @@ import { motion } from "../styles/motion.stylex";
 import { tokens } from "../styles/tokens.stylex";
 
 export const styles = stylex.create({
-  backdrop: {
-    position: "fixed",
-    inset: 0,
-    zIndex: 90,
-    backgroundColor: "rgba(0, 0, 0, 0.45)",
-    backdropFilter: "blur(3px)",
-    display: "flex",
-    justifyContent: "flex-end",
-  },
   drawer: {
+    position: "fixed",
+    inset: "0 0 0 auto",
+    margin: 0,
+    marginLeft: "auto",
+    padding: 0,
     width: "100%",
     maxWidth: "27rem",
-    height: "100%",
-    display: "flex",
-    flexDirection: "column",
+    height: "100dvh",
+    maxHeight: "100dvh",
+    borderWidth: 0,
     borderLeftWidth: 1,
-    borderLeftStyle: "solid",
-    borderLeftColor: tokens.bd20,
+    borderStyle: "solid",
+    borderColor: tokens.bd20,
     backgroundColor: tokens.card,
     color: tokens.text,
     boxShadow: tokens.shadow3,
+    overflow: "hidden",
+  },
+  drawerInner: {
+    display: "flex",
+    flexDirection: "column",
+    height: "100%",
   },
   header: {
     display: "flex",

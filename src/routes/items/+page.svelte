@@ -180,6 +180,10 @@
   });
 </script>
 
+<svelte:head>
+  <title>Item Dex — PokéRemote</title>
+</svelte:head>
+
 <div {...stylex.attrs(shared.toolShell)}>
   <div {...stylex.attrs(shared.toolHero)}>
     <h1 {...stylex.attrs(shared.toolHeroTitle)}>Item Dex</h1>
@@ -226,8 +230,11 @@
     />
   {:else}
     <div {...stylex.attrs(styles.grid)}>
-      {#each filtered as item (item.id)}
-        <div {...stylex.attrs(shared.panel, styles.card)}>
+      {#each filtered as item, i (item.id)}
+        <div
+          data-defer={i >= 18 ? "compact" : undefined}
+          {...stylex.attrs(shared.panel, styles.card)}
+        >
           {#if item.sprite}
             <img
               src={item.sprite}

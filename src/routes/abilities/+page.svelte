@@ -67,6 +67,10 @@
   });
 </script>
 
+<svelte:head>
+  <title>Ability Dex — PokéRemote</title>
+</svelte:head>
+
 <div {...stylex.attrs(shared.toolShell)}>
   <div {...stylex.attrs(shared.toolHero)}>
     <h1 {...stylex.attrs(shared.toolHeroTitle)}>Ability Dex</h1>
@@ -112,8 +116,11 @@
     />
   {:else}
     <div {...stylex.attrs(styles.grid)}>
-      {#each filtered as a}
-        <div {...stylex.attrs(shared.panel, styles.card)}>
+      {#each filtered as a, i (a.name)}
+        <div
+          data-defer={i >= 18 ? "compact" : undefined}
+          {...stylex.attrs(shared.panel, styles.card)}
+        >
           <div {...stylex.attrs(styles.cardHead)}>
             <span {...stylex.attrs(styles.cardName)}>{formatName(a.name)}</span>
             {#if a.generation}

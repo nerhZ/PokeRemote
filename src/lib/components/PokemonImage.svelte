@@ -9,6 +9,7 @@
     alt = "",
     sx,
     lazy = true,
+    fetchpriority,
   }: {
     src: string;
     /** Pokemon id. When provided, the component honors global sprite mode
@@ -17,6 +18,7 @@
     alt?: string;
     sx?: ImageSx;
     lazy?: boolean;
+    fetchpriority?: "high" | "low";
   } = $props();
 
   const sources = $derived(
@@ -35,5 +37,6 @@
     {sx}
     pixelated={id != null && spriteMode.active}
     {lazy}
+    {fetchpriority}
   />
 {/key}

@@ -142,6 +142,14 @@
   }
 </script>
 
+<svelte:head>
+  <title
+    >{pokemonA && pokemonB
+      ? `${formatName(pokemonA.name)} vs ${formatName(pokemonB.name)} — Compare — PokéRemote`
+      : "Compare Pokémon — PokéRemote"}</title
+  >
+</svelte:head>
+
 <div {...stylex.attrs(shared.toolShell)}>
   <div {...stylex.attrs(shared.toolHero)}>
     <div {...stylex.attrs(styles.heroRow)}>

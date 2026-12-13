@@ -68,6 +68,7 @@
               src={spriteUrl(learner.id)}
               id={learner.id}
               alt=""
+              fetchpriority="low"
               sx={styles.sprite}
             />
             <span {...stylex.attrs(styles.name)}
