@@ -9,6 +9,7 @@
     formatName,
     multiplierLabel,
   } from "#lib/pokemon-types.js";
+  import { pageUrlSync } from "#lib/url-state.js";
   import Tooltip from "#lib/components/Tooltip.svelte";
   import TypePopup from "#lib/components/TypePopup.svelte";
   import TypeBadge from "#lib/components/TypeBadge.svelte";
@@ -22,23 +23,80 @@
   let pinnedRow = $state<string | null>(null);
   let pinnedCol = $state<string | null>(null);
 
+  let barMode = $state<"defender" | "coverage">("defender");
   let dualType1 = $state("");
   let dualType2 = $state("");
+  let coverageTypes = $state<string[]>([]);
 
-  let lastTParam = "";
+  const sync = pageUrlSync("/type-chart");
+
+  let lastUrlKey = "";
   $effect(() => {
-    const t1 = page.url.searchParams.get("t1") ?? "";
-    const t2 = page.url.searchParams.get("t2") ?? "";
-    const key = `${t1},${t2}`;
-    if (key === lastTParam) return;
-    lastTParam = key;
-    if (t1 && ALL_TYPES.includes(t1)) dualType1 = t1;
-    if (t2 && ALL_TYPES.includes(t2)) dualType2 = t2;
+    const sp = page.url.searchParams;
+    const t1 = sp.get("t1") ?? "";
+    const t2 = sp.get("t2") ?? "";
+    const cov = sp.get("cov") ?? "";
+    const key = `${t1}|${t2}|${cov}`;
+    if (key === lastUrlKey) return;
+    lastUrlKey = key;
+
+    const validT1 = ALL_TYPES.includes(t1) ? t1 : "";
+    const validT2 = ALL_TYPES.includes(t2) ? t2 : "";
+    const covList = cov
+      ? [...new Set(cov.split(",").filter((t) => ALL_TYPES.includes(t)))].slice(
+          0,
+          4,
+        )
+      : [];
+
+    dualType1 = validT1;
+    dualType2 = validT2;
+    coverageTypes = covList;
+    if (covList.length > 0) barMode = "coverage";
+    else if (validT1 || validT2) barMode = "defender";
   });
+
+  function syncUrl() {
+    const params = new URLSearchParams();
+    if (barMode === "coverage") {
+      if (coverageTypes.length > 0) params.set("cov", coverageTypes.join(","));
+    } else {
+      if (dualType1) params.set("t1", dualType1);
+      if (dualType2) params.set("t2", dualType2);
+    }
+    const nextKey = `${params.get("t1") ?? ""}|${params.get("t2") ?? ""}|${params.get("cov") ?? ""}`;
+    lastUrlKey = nextKey;
+    if (nextKey === "||") {
+      sync.clear();
+    } else {
+      sync.push(params);
+    }
+  }
+
+  function switchBarMode(next: "defender" | "coverage") {
+    if (barMode === next) return;
+    barMode = next;
+    syncUrl();
+  }
+
+  function addCoverageType(t: string) {
+    if (!t || coverageTypes.includes(t) || coverageTypes.length >= 4) return;
+    coverageTypes = [...coverageTypes, t];
+    syncUrl();
+  }
+
+  function removeCoverageType(t: string) {
+    coverageTypes = coverageTypes.filter((x) => x !== t);
+    syncUrl();
+  }
 
   let activeRow = $derived(pinnedRow ?? hoverRow);
   let activeCol = $derived(pinnedCol ?? hoverCol);
   let hasHighlight = $derived(activeRow !== null || activeCol !== null);
+
+  let coverageHighlightActive = $derived(
+    barMode === "coverage" && coverageTypes.length > 0 && !hasHighlight,
+  );
 
   let dualTypes = $derived(
     [dualType1, dualType2].filter((t, i, arr) => t && arr.indexOf(t) === i),
@@ -46,6 +104,23 @@
   let dualEff = $derived(
     dualTypes.length > 0 ? computeTypeEffectiveness(dualTypes) : null,
   );
+
+  let coverageSummary = $derived.by(() => {
+    if (barMode !== "coverage" || coverageTypes.length === 0) return null;
+    const superEff: string[] = [];
+    const neutral: string[] = [];
+    const walled: string[] = [];
+    for (const def of ALL_TYPES) {
+      let best = 0;
+      for (const atk of coverageTypes) {
+        best = Math.max(best, TYPE_CHART[atk]?.[def] ?? 1);
+      }
+      if (best >= 2) superEff.push(def);
+      else if (best === 1) neutral.push(def);
+      else walled.push(def);
+    }
+    return { superEff, neutral, walled };
+  });
 
   function togglePinRow(att: string) {
     pinnedRow = pinnedRow === att ? null : att;
@@ -85,51 +160,126 @@
   <div {...stylex.attrs(shared.toolHero, styles.hero)}>
     <h1 {...stylex.attrs(shared.toolHeroTitle, styles.title)}>Type Chart</h1>
     <p {...stylex.attrs(shared.toolHeroText, styles.subtitle)}>
-      Row attacks column. Hover to highlight crosshairs, click any header or
-      cell to pin, or test a dual-type defender below.
+      Row attacks column. Hover for crosshairs, click headers/cells to pin, or
+      test a dual-type defender or 4-move offensive coverage below.
     </p>
   </div>
 
   <div {...stylex.attrs(styles.dualBar)}>
-    <span {...stylex.attrs(styles.dualLabel)}>Dual-Type Defender:</span>
-    <select
-      data-branded
-      bind:value={dualType1}
-      aria-label="First defending type"
-      {...stylex.attrs(styles.dualSelect)}
+    <div
+      {...stylex.attrs(styles.modeGroup)}
+      role="group"
+      aria-label="Chart tester mode"
     >
-      <option value="">Type 1…</option>
-      {#each ALL_TYPES as t}
-        <option value={t}>{formatName(t)}</option>
-      {/each}
-    </select>
-    <select
-      data-branded
-      bind:value={dualType2}
-      aria-label="Second defending type"
-      {...stylex.attrs(styles.dualSelect)}
-    >
-      <option value="">Type 2 (optional)…</option>
-      {#each ALL_TYPES as t}
-        <option value={t}>{formatName(t)}</option>
-      {/each}
-    </select>
-    {#if dualTypes.length > 0}
       <button
         type="button"
-        onclick={() => {
-          dualType1 = "";
-          dualType2 = "";
+        aria-pressed={barMode === "defender"}
+        onclick={() => switchBarMode("defender")}
+        {...stylex.attrs(
+          styles.modeBtn,
+          barMode === "defender" && styles.modeBtnActive,
+        )}>Defender (1–2)</button
+      >
+      <button
+        type="button"
+        aria-pressed={barMode === "coverage"}
+        onclick={() => switchBarMode("coverage")}
+        {...stylex.attrs(
+          styles.modeBtn,
+          barMode === "coverage" && styles.modeBtnActive,
+        )}>Move Coverage (1–4)</button
+      >
+    </div>
+
+    {#if barMode === "defender"}
+      <span {...stylex.attrs(styles.dualLabel)}>Defending Type:</span>
+      <select
+        data-branded
+        bind:value={dualType1}
+        onchange={syncUrl}
+        aria-label="First defending type"
+        {...stylex.attrs(styles.dualSelect)}
+      >
+        <option value="">Type 1…</option>
+        {#each ALL_TYPES as t}
+          <option value={t}>{formatName(t)}</option>
+        {/each}
+      </select>
+      <select
+        data-branded
+        bind:value={dualType2}
+        onchange={syncUrl}
+        aria-label="Second defending type"
+        {...stylex.attrs(styles.dualSelect)}
+      >
+        <option value="">Type 2 (optional)…</option>
+        {#each ALL_TYPES as t}
+          <option value={t}>{formatName(t)}</option>
+        {/each}
+      </select>
+      {#if dualTypes.length > 0}
+        <button
+          type="button"
+          onclick={() => {
+            dualType1 = "";
+            dualType2 = "";
+            syncUrl();
+          }}
+          {...stylex.attrs(styles.dualClear)}>Clear</button
+        >
+        <a
+          href={`${resolve("/")}?type=${dualTypes.join(",")}`}
+          {...stylex.attrs(styles.dualPokeLink)}
+        >
+          View {dualTypes.map(formatName).join(" / ")} Pokémon →
+        </a>
+      {/if}
+    {:else}
+      <span {...stylex.attrs(styles.dualLabel)}>Attacking Moves:</span>
+      <select
+        data-branded
+        value=""
+        disabled={coverageTypes.length >= 4}
+        onchange={(e) => {
+          const val = e.currentTarget.value;
+          e.currentTarget.value = "";
+          addCoverageType(val);
         }}
-        {...stylex.attrs(styles.dualClear)}>Clear</button
+        aria-label="Add attacking move type"
+        {...stylex.attrs(styles.dualSelect)}
       >
-      <a
-        href={`${resolve("/")}?type=${dualTypes.join(",")}`}
-        {...stylex.attrs(styles.dualPokeLink)}
-      >
-        View {dualTypes.map(formatName).join(" / ")} Pokémon →
-      </a>
+        <option value="">
+          {coverageTypes.length >= 4
+            ? "Max 4 types selected"
+            : "Add move type…"}
+        </option>
+        {#each ALL_TYPES.filter((t) => !coverageTypes.includes(t)) as t}
+          <option value={t}>{formatName(t)}</option>
+        {/each}
+      </select>
+      {#each coverageTypes as ct}
+        <span {...stylex.attrs(styles.covChip)}>
+          <TypeBadge type={ct} size="xs" link={false} tooltip={false} />
+          <button
+            type="button"
+            onclick={() => removeCoverageType(ct)}
+            aria-label={`Remove ${formatName(ct)}`}
+            {...stylex.attrs(styles.covChipRemove)}>×</button
+          >
+        </span>
+      {/each}
+      {#if coverageTypes.length > 0}
+        <button
+          type="button"
+          onclick={() => {
+            coverageTypes = [];
+            syncUrl();
+          }}
+          {...stylex.attrs(styles.dualClear)}>Clear</button
+        >
+      {/if}
     {/if}
+
     {#if pinnedRow || pinnedCol}
       <button
         type="button"
@@ -140,7 +290,8 @@
         {...stylex.attrs(styles.dualClear)}>Unpin crosshair</button
       >
     {/if}
-    {#if dualEff}
+
+    {#if barMode === "defender" && dualEff}
       <div {...stylex.attrs(styles.dualSummary)}>
         {#if dualEff.four_x_weak.length}
           <span {...stylex.attrs(styles.dualGroup)}>
@@ -187,6 +338,46 @@
             {#each dualEff.immune as t}<TypeBadge type={t} size="xs" />{/each}
           </span>
         {/if}
+      </div>
+    {:else if barMode === "coverage" && coverageSummary}
+      <div {...stylex.attrs(styles.dualSummary)}>
+        <span {...stylex.attrs(styles.dualGroup)}>
+          <span {...stylex.attrs(styles.dualMult, styles.dualResist)}
+            >2× ({coverageSummary.superEff.length}/18)</span
+          >
+          {#each coverageSummary.superEff as t}<TypeBadge
+              type={t}
+              size="xs"
+            />{/each}
+        </span>
+        {#if coverageSummary.neutral.length}
+          <span {...stylex.attrs(styles.dualGroup)}>
+            <span {...stylex.attrs(styles.dualMult, styles.covNeutral)}
+              >1× ({coverageSummary.neutral.length})</span
+            >
+            {#each coverageSummary.neutral as t}<TypeBadge
+                type={t}
+                size="xs"
+              />{/each}
+          </span>
+        {/if}
+        <span {...stylex.attrs(styles.dualGroup)}>
+          <span
+            {...stylex.attrs(
+              styles.dualMult,
+              coverageSummary.walled.length === 0
+                ? styles.dualResist
+                : styles.dualWeak,
+            )}
+            >{coverageSummary.walled.length === 0
+              ? "Unresisted!"
+              : `Resisted (${coverageSummary.walled.length})`}</span
+          >
+          {#each coverageSummary.walled as t}<TypeBadge
+              type={t}
+              size="xs"
+            />{/each}
+        </span>
       </div>
     {/if}
   </div>
@@ -241,7 +432,12 @@
         <Tooltip
           position="top"
           popupSx={styles.chartTooltip}
-          hostSx={[styles.chartRow, activeRow === att && styles.rowHighlight]}
+          hostSx={[
+            styles.chartRow,
+            (activeRow === att ||
+              (coverageHighlightActive && coverageTypes.includes(att))) &&
+              styles.rowHighlight,
+          ]}
         >
           {#snippet popup()}
             <TypePopup type={att} />
@@ -285,6 +481,9 @@
               styles.cell,
               cellStyle(m),
               hasHighlight && !isCross && styles.cellDimmed,
+              coverageHighlightActive &&
+                !coverageTypes.includes(att) &&
+                styles.cellDimmed,
               isCross && !isExact && styles.cellCrosshair,
               isExact && styles.cellFocused,
             )}

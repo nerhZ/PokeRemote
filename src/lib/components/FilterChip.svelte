@@ -13,6 +13,7 @@
     count,
     variant = "accent",
     disabled = false,
+    title,
   }: {
     label: string;
     active: boolean;
@@ -21,6 +22,7 @@
     count?: number;
     variant?: "accent" | "color" | "inverted" | "legendary" | "mythical";
     disabled?: boolean;
+    title?: string;
   } = $props();
 
   let variantStyle = $derived.by(() => {
@@ -49,6 +51,7 @@
 <button
   type="button"
   {onclick}
+  {title}
   aria-pressed={active}
   disabled={disabled && !active}
   {...stylex.attrs(chipStyles.chip, variantStyle, activeStyle())}

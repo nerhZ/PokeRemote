@@ -9,6 +9,8 @@
   } from "#lib/api.js";
   import {
     ALL_TYPES,
+    MATCHUP_COLORS,
+    TYPE_CHART,
     TYPE_COLORS,
     REGIONAL_DEX_LABELS,
     formLabel,
@@ -17,6 +19,7 @@
     STAT_LABELS,
     statTotal,
     statValue,
+    type MoveInfo,
     type PokemonDetail,
     type PokemonMoves,
   } from "#lib/pokemon-types.js";
@@ -38,6 +41,7 @@
   import RadarChart from "#lib/components/RadarChart.svelte";
   import StatBars from "#lib/components/StatBars.svelte";
   import TypeMatchup from "#lib/components/TypeMatchup.svelte";
+  import MatchupRow from "#lib/components/MatchupRow.svelte";
   import EvolutionChain from "#lib/components/EvolutionChain.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import { onMount, untrack } from "svelte";
@@ -58,6 +62,7 @@
   let moveSearch = $state("");
   let moveTypeFilter = $state("");
   let moveClassFilter = $state("");
+  let stabOnly = $state(false);
   let moveSort = $state<"default" | "power" | "accuracy" | "name">("default");
   let statMode = $state<"base" | "lv50" | "lv100">("base");
   let fav = $state(false);
@@ -80,6 +85,7 @@
     moveGen++;
     back = backTarget(localStorage.getItem("previousUrl"));
     isShiny = false;
+    stabOnly = false;
     pageLoading.active = true;
     const id = ++requestId;
     getSpeciesIds()
@@ -265,6 +271,34 @@
     tutor: "Tutor",
   };
 
+  function isStabMove(m: MoveInfo): boolean {
+    return (
+      !!pokemon && m.damage_class !== "status" && pokemon.types.includes(m.type)
+    );
+  }
+
+  function effectivePower(m: MoveInfo): number | null {
+    if (m.power == null) return null;
+    return isStabMove(m) ? Math.floor(m.power * 1.5) : m.power;
+  }
+
+  let offensiveStab = $derived.by(() => {
+    const strong: string[] = [];
+    const weak: string[] = [];
+    const immune: string[] = [];
+    if (!pokemon) return { strong, weak, immune };
+    for (const def of ALL_TYPES) {
+      let best = 0;
+      for (const atk of pokemon.types) {
+        best = Math.max(best, TYPE_CHART[atk]?.[def] ?? 1);
+      }
+      if (best >= 2) strong.push(def);
+      else if (best === 0) immune.push(def);
+      else if (best < 1) weak.push(def);
+    }
+    return { strong, weak, immune };
+  });
+
   let filteredMoves = $derived.by(() => {
     if (!moves) return [];
     const raw = moves[activeMoveTab as keyof PokemonMoves] ?? [];
@@ -278,10 +312,13 @@
         return false;
       if (moveTypeFilter && m.type !== moveTypeFilter) return false;
       if (moveClassFilter && m.damage_class !== moveClassFilter) return false;
+      if (stabOnly && !isStabMove(m)) return false;
       return true;
     });
     if (moveSort === "power") {
-      return list.toSorted((a, b) => (b.power ?? -1) - (a.power ?? -1));
+      return list.toSorted(
+        (a, b) => (effectivePower(b) ?? -1) - (effectivePower(a) ?? -1),
+      );
     }
     if (moveSort === "accuracy") {
       return list.toSorted((a, b) => (b.accuracy ?? -1) - (a.accuracy ?? -1));
@@ -766,6 +803,36 @@
             <h2 {...stylex.attrs(styles.sectionTitle)}>Defensive Matchups</h2>
           </div>
           <TypeMatchup effectiveness={pokemon.type_effectiveness} />
+          {#if offensiveStab.strong.length || offensiveStab.weak.length || offensiveStab.immune.length}
+            <div {...stylex.attrs(styles.offenseSection)}>
+              <h3 {...stylex.attrs(styles.subSectionTitle)}>
+                Offensive STAB Coverage
+              </h3>
+              <div {...stylex.attrs(styles.offenseRows)}>
+                {#if offensiveStab.strong.length}
+                  <MatchupRow
+                    label="Hits 2×"
+                    types={offensiveStab.strong}
+                    color={MATCHUP_COLORS.strong}
+                  />
+                {/if}
+                {#if offensiveStab.weak.length}
+                  <MatchupRow
+                    label="Resisted"
+                    types={offensiveStab.weak}
+                    color={MATCHUP_COLORS.weak}
+                  />
+                {/if}
+                {#if offensiveStab.immune.length}
+                  <MatchupRow
+                    label="No effect"
+                    types={offensiveStab.immune}
+                    color={MATCHUP_COLORS.immune}
+                  />
+                {/if}
+              </div>
+            </div>
+          {/if}
         </section>
 
         <!-- Abilities -->
@@ -963,6 +1030,17 @@
               <option value="accuracy">Accuracy ↓</option>
               <option value="name">Name A–Z</option>
             </select>
+            <button
+              type="button"
+              aria-pressed={stabOnly}
+              onclick={() => (stabOnly = !stabOnly)}
+              {...stylex.attrs(
+                styles.stabBtn,
+                stabOnly && styles.stabBtnActive,
+              )}
+            >
+              STAB only
+            </button>
           </div>
 
           {#if filteredMoves.length === 0}
@@ -972,9 +1050,17 @@
           {:else}
             <div {...stylex.attrs(styles.threeColGrid)}>
               {#each filteredMoves as m}
+                {@const stab = isStabMove(m)}
+                {@const effPow =
+                  stab && m.power ? Math.floor(m.power * 1.5) : null}
                 <MoveTooltip move={m}>
                   {#snippet children()}
-                    <div {...stylex.attrs(styles.moveRow)}>
+                    <div
+                      {...stylex.attrs(
+                        styles.moveRow,
+                        stab && styles.moveRowStab,
+                      )}
+                    >
                       {#if activeMoveTab === "level_up"}
                         <span {...stylex.attrs(styles.moveLevel)}
                           >{m.level}</span
@@ -1006,8 +1092,16 @@
                         {...stylex.attrs(styles.moveNameLink)}
                         >{formatName(m.name)}</a
                       >
+                      {#if stab && !m.power}
+                        <span {...stylex.attrs(styles.stabPill)}>STAB</span>
+                      {/if}
                       <span {...stylex.attrs(styles.moveStats)}>
-                        {m.power ?? "—"}/{m.accuracy ?? "—"}/{m.pp ?? "—"}
+                        {#if effPow != null}<span
+                            title={`Base ${m.power} · ${effPow} with 1.5× STAB`}
+                            {...stylex.attrs(styles.stabPower)}
+                            >{m.power}→{effPow}</span
+                          >{:else}{m.power ?? "—"}{/if}/{m.accuracy ??
+                          "—"}/{m.pp ?? "—"}
                       </span>
                       {#if m.power}
                         <a

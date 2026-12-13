@@ -3,12 +3,15 @@
   import * as stylex from "@stylexjs/stylex";
   import { getPokemonDetail } from "#lib/api.js";
   import {
+    formLabel,
     formatId,
     formatName,
     statTotal,
     typeColor,
+    type EvolutionStage,
     type PokemonDetail,
   } from "#lib/pokemon-types.js";
+  import { quickInspector } from "#lib/inspector.svelte.js";
   import { teamDock } from "#lib/team-dock.svelte.js";
   import { polyfillDialogLightDismiss } from "#lib/popup.js";
   import { dynamic } from "../styles/dynamic.stylex";
@@ -77,7 +80,31 @@
     a.play().catch(() => {});
   }
 
+  function flattenEvo(root: EvolutionStage): EvolutionStage[] {
+    const seen = new Set<string>();
+    const out: EvolutionStage[] = [];
+    function walk(node: EvolutionStage) {
+      if (!seen.has(node.name)) {
+        seen.add(node.name);
+        out.push(node);
+      }
+      for (const child of node.children) walk(child);
+    }
+    walk(root);
+    return out;
+  }
+
   let primaryColor = $derived(detail ? typeColor(detail.types) : "#e63946");
+  let evoStages = $derived(
+    detail?.evolution && detail.evolution.children.length > 0
+      ? flattenEvo(detail.evolution)
+      : [],
+  );
+  let prevTarget = $derived(
+    quickInspector.previous && detail && quickInspector.previous !== detail.name
+      ? quickInspector.previous
+      : null,
+  );
   let heroArtwork = $derived(
     detail?.sprites.other["official-artwork"][
       isShiny ? "front_shiny" : "front_default"
@@ -231,6 +258,69 @@
             <TypeMatchup effectiveness={detail.type_effectiveness} />
           </div>
 
+          {#if detail.forms && detail.forms.length > 1}
+            <div {...stylex.attrs(styles.section)}>
+              <div {...stylex.attrs(styles.sectionTitle)}>
+                Forms ({detail.forms.length})
+              </div>
+              <div {...stylex.attrs(styles.stripList)}>
+                {#each detail.forms as form}
+                  <button
+                    type="button"
+                    onclick={() =>
+                      quickInspector.open(form.name, { trackPrevious: false })}
+                    aria-pressed={form.name === detail.name}
+                    {...stylex.attrs(
+                      styles.stripBtn,
+                      form.name === detail.name && styles.stripBtnActive,
+                    )}
+                  >
+                    <PokemonImage
+                      src={form.image}
+                      id={form.id}
+                      alt={form.name}
+                      lazy={false}
+                      sx={styles.stripImg}
+                    />
+                    <span>{formLabel(form.name, detail.species_name)}</span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
+          {#if evoStages.length > 1}
+            <div {...stylex.attrs(styles.section)}>
+              <div {...stylex.attrs(styles.sectionTitle)}>Evolution Line</div>
+              <div {...stylex.attrs(styles.stripList)}>
+                {#each evoStages as st}
+                  <button
+                    type="button"
+                    onclick={() =>
+                      quickInspector.open(st.name, { trackPrevious: false })}
+                    aria-pressed={st.name === detail.name}
+                    {...stylex.attrs(
+                      styles.stripBtn,
+                      st.name === detail.name && [
+                        styles.stripBtnActive,
+                        dynamic.borderColor(primaryColor),
+                      ],
+                    )}
+                  >
+                    <PokemonImage
+                      src={st.image}
+                      id={st.id}
+                      alt={st.name}
+                      lazy={false}
+                      sx={styles.stripImg}
+                    />
+                    <span>{formatName(st.name)}</span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+
           <div {...stylex.attrs(styles.section)}>
             <div {...stylex.attrs(styles.sectionTitle)}>Abilities</div>
             <div {...stylex.attrs(styles.abilityList)}>
@@ -255,31 +345,64 @@
       </div>
 
       {#if detail}
-        <div {...stylex.attrs(styles.footer)}>
-          <a
-            href={`${resolve("/matchup")}?tab=compare&a=${detail.name}`}
-            onclick={onClose}
-            {...stylex.attrs(styles.footerBtn)}
-          >
-            <Icon name="compare" size="xs" />
-            <span>Compare</span>
-          </a>
-          <a
-            href={`${resolve("/matchup")}?tab=calc&a=${detail.name}`}
-            onclick={onClose}
-            {...stylex.attrs(styles.footerBtn)}
-          >
-            <Icon name="sword" size="xs" />
-            <span>Calc</span>
-          </a>
-          <a
-            href={resolve(`pokemon/${detail.name}`)}
-            onclick={onClose}
-            {...stylex.attrs(styles.footerPrimary)}
-          >
-            <span>Open Full Entry</span>
-            <Icon name="external" size="xs" />
-          </a>
+        <div {...stylex.attrs(styles.footerWrap)}>
+          {#if prevTarget}
+            <div {...stylex.attrs(styles.prevBar)}>
+              <span {...stylex.attrs(styles.prevLabel)}>
+                vs {formatName(prevTarget)}
+              </span>
+              <div {...stylex.attrs(styles.prevActions)}>
+                <a
+                  href={`${resolve("/matchup")}?tab=compare&a=${encodeURIComponent(prevTarget)}&b=${encodeURIComponent(detail.name)}`}
+                  onclick={onClose}
+                  {...stylex.attrs(styles.prevActionLink)}
+                >
+                  Compare
+                </a>
+                <a
+                  href={`${resolve("/matchup")}?tab=calc&a=${encodeURIComponent(prevTarget)}&b=${encodeURIComponent(detail.name)}`}
+                  onclick={onClose}
+                  {...stylex.attrs(styles.prevActionLink)}
+                >
+                  Calc
+                </a>
+                <button
+                  type="button"
+                  onclick={() => quickInspector.clearPrevious()}
+                  aria-label="Clear previous Pokémon"
+                  {...stylex.attrs(styles.prevDismissBtn)}
+                >
+                  <Icon name="close" size="xs" />
+                </button>
+              </div>
+            </div>
+          {/if}
+          <div {...stylex.attrs(styles.footer)}>
+            <a
+              href={`${resolve("/matchup")}?tab=compare&a=${detail.name}`}
+              onclick={onClose}
+              {...stylex.attrs(styles.footerBtn)}
+            >
+              <Icon name="compare" size="xs" />
+              <span>Compare</span>
+            </a>
+            <a
+              href={`${resolve("/matchup")}?tab=calc&a=${detail.name}`}
+              onclick={onClose}
+              {...stylex.attrs(styles.footerBtn)}
+            >
+              <Icon name="sword" size="xs" />
+              <span>Calc</span>
+            </a>
+            <a
+              href={resolve(`pokemon/${detail.name}`)}
+              onclick={onClose}
+              {...stylex.attrs(styles.footerPrimary)}
+            >
+              <span>Open Full Entry</span>
+              <Icon name="external" size="xs" />
+            </a>
+          </div>
         </div>
       {/if}
     </div>

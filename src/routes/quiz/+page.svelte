@@ -6,10 +6,13 @@
     getAutocompleteList,
   } from "#lib/api.js";
   import {
+    ALL_TYPES,
     GEN_RANGES,
+    TYPE_CHART,
     artworkUrl,
     formatName,
     generationShortLabel,
+    multiplierLabel,
     statTotal,
     type PokemonDetail,
   } from "#lib/pokemon-types.js";
@@ -32,15 +35,26 @@
   import { styles } from "./styles";
 
   type Difficulty = "easy" | "normal" | "hard";
-  type QuizMode = "silhouette" | "cry" | "dex" | "higher-lower" | "daily";
+  type QuizMode =
+    "silhouette" | "cry" | "dex" | "higher-lower" | "matchup" | "daily";
 
   const MODES: { id: QuizMode; label: string }[] = [
     { id: "silhouette", label: "Silhouette" },
     { id: "cry", label: "Cry Audio" },
     { id: "dex", label: "Dex Entry" },
     { id: "higher-lower", label: "Higher / Lower" },
+    { id: "matchup", label: "Type Matchup" },
     { id: "daily", label: "Daily 5" },
   ];
+
+  const MATCHUP_CHOICES = [
+    { value: 0, label: "0×", key: "1" },
+    { value: 0.25, label: "¼×", key: "2" },
+    { value: 0.5, label: "½×", key: "3" },
+    { value: 1, label: "1×", key: "4" },
+    { value: 2, label: "2×", key: "5" },
+    { value: 4, label: "4×", key: "6" },
+  ] as const;
 
   const HL_STATS: {
     key: "total" | "attack" | "speed" | "hp";
@@ -72,10 +86,18 @@
   let challengerDetail = $state<PokemonDetail | null>(null);
   let hlStat = $state(HL_STATS[0]);
   let hlOutcome = $state<"correct" | "wrong" | null>(null);
+  let matchupAtk = $state("fire");
+  let matchupDef = $state<string[]>(["grass"]);
+  let matchupGuess = $state<number | null>(null);
+  let matchupOutcome = $state<"correct" | "wrong" | null>(null);
   let hintLoading = $state(false);
   let hintGen = 0;
   let roundGen = 0;
   let panelRef: HTMLElement | undefined = $state();
+
+  let matchupExpected = $derived(
+    matchupDef.reduce((acc, d) => acc * (TYPE_CHART[matchupAtk]?.[d] ?? 1), 1),
+  );
 
   // Daily 5 state
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -164,7 +186,7 @@
     a.play().catch(() => {});
   }
 
-  async function newRound() {
+  async function newRound(autoFocus = false) {
     revealed = false;
     hint = "";
     guess = "";
@@ -173,11 +195,35 @@
     targetDetail = null;
     challengerDetail = null;
     hlOutcome = null;
+    matchupGuess = null;
+    matchupOutcome = null;
     hintLoading = false;
     hintGen++;
     const gen = ++roundGen;
 
     try {
+      if (mode === "matchup") {
+        const atk = ALL_TYPES[Math.floor(Math.random() * ALL_TYPES.length)];
+        const isDual =
+          difficulty === "hard"
+            ? true
+            : difficulty === "easy"
+              ? false
+              : Math.random() < 0.65;
+        const d1 = ALL_TYPES[Math.floor(Math.random() * ALL_TYPES.length)];
+        if (isDual) {
+          let d2 = ALL_TYPES[Math.floor(Math.random() * ALL_TYPES.length)];
+          while (d2 === d1) {
+            d2 = ALL_TYPES[Math.floor(Math.random() * ALL_TYPES.length)];
+          }
+          matchupDef = [d1, d2];
+        } else {
+          matchupDef = [d1];
+        }
+        matchupAtk = atk;
+        return;
+      }
+
       if (mode === "daily") {
         if (dailyTargets.length === 0) {
           const ids = dailyIds(speciesIds, todayStr);
@@ -191,7 +237,7 @@
           return;
         }
         target = dailyTargets[dailyState.index] ?? dailyTargets[0] ?? null;
-        focusGuessInput();
+        if (autoFocus) focusGuessInput();
         return;
       }
 
@@ -206,7 +252,7 @@
         targetDetail = d;
         roundLoading = false;
         if (mode === "cry" && d.cries) playTargetCry();
-        focusGuessInput();
+        if (autoFocus) focusGuessInput();
         return;
       }
 
@@ -226,7 +272,7 @@
         return;
       }
 
-      focusGuessInput();
+      if (autoFocus) focusGuessInput();
     } catch {
       if (gen === roundGen) {
         roundLoading = false;
@@ -254,16 +300,34 @@
     })();
 
     function onKey(e: KeyboardEvent) {
+      const targetEl = e.target as HTMLElement | null;
+      const tag = targetEl?.tagName;
+      if (
+        mode === "matchup" &&
+        !revealed &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        tag !== "INPUT" &&
+        tag !== "TEXTAREA" &&
+        tag !== "SELECT" &&
+        !targetEl?.isContentEditable &&
+        e.key >= "1" &&
+        e.key <= "6"
+      ) {
+        e.preventDefault();
+        guessMatchup(MATCHUP_CHOICES[Number(e.key) - 1].value);
+        return;
+      }
       if (
         e.key === "Enter" &&
         revealed &&
         !(mode === "daily" && dailyState.completed)
       ) {
         if (e.isComposing || e.keyCode === 229) return;
-        const tag = (e.target as HTMLElement)?.tagName;
         if (tag === "BUTTON") return;
         e.preventDefault();
-        newRound();
+        newRound(true);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -354,6 +418,15 @@
     recordResult(correct);
   }
 
+  function guessMatchup(mult: number) {
+    if (revealed || mode !== "matchup") return;
+    matchupGuess = mult;
+    const correct = mult === matchupExpected;
+    revealed = true;
+    matchupOutcome = correct ? "correct" : "wrong";
+    recordResult(correct);
+  }
+
   function skip() {
     if (!target) return;
     revealed = true;
@@ -379,7 +452,7 @@
     <h1 {...stylex.attrs(shared.toolHeroTitle)}>Pokémon Quiz</h1>
     <p {...stylex.attrs(shared.toolHeroText)}>
       Test your Pokédex knowledge across silhouettes, cries, Pokédex entries,
-      Higher/Lower stats, and the Daily 5 challenge.
+      Higher/Lower stats, type matchups, and the Daily 5 challenge.
     </p>
   </div>
 
@@ -394,7 +467,7 @@
       actionLabel="Try again"
       onaction={() => window.location.reload()}
     />
-  {:else if target}
+  {:else if target || mode === "matchup"}
     <div bind:this={panelRef} {...stylex.attrs(shared.panel, styles.panel)}>
       <div>
         <!-- svelte-ignore a11y_interactive_supports_focus -->
@@ -434,12 +507,18 @@
               aria-label="Quiz difficulty"
               {...stylex.attrs(shared.nativeSelect, styles.difficultySelect)}
             >
-              <option value="easy">Easy — Gen I–III + hints</option>
-              <option value="normal">Normal — All species + hints</option>
-              <option value="hard">Hard — All species, no hints</option>
+              {#if mode === "matchup"}
+                <option value="easy">Easy — Single types</option>
+                <option value="normal">Normal — Single & dual types</option>
+                <option value="hard">Hard — Dual types only</option>
+              {:else}
+                <option value="easy">Easy — Gen I–III + hints</option>
+                <option value="normal">Normal — All species + hints</option>
+                <option value="hard">Hard — All species, no hints</option>
+              {/if}
             </select>
           {/if}
-          {#if mode !== "daily"}
+          {#if mode !== "daily" && mode !== "matchup"}
             <select
               data-branded
               bind:value={genFilter}
@@ -563,8 +642,9 @@
               {hlOutcome === "correct" ? "Correct!" : "Not quite!"}
             </p>
             <div {...stylex.attrs(styles.nextWrap)}>
-              <button onclick={newRound} {...stylex.attrs(styles.nextButton)}
-                >Next Round (↵)</button
+              <button
+                onclick={() => newRound()}
+                {...stylex.attrs(styles.nextButton)}>Next Round (↵)</button
               >
             </div>
           {:else}
@@ -585,7 +665,82 @@
             Lifetime: {stats.correct} correct across {stats.rounds} rounds
           </p>
         </div>
-      {:else}
+      {:else if mode === "matchup"}
+        <p {...stylex.attrs(styles.prompt)}>What is the type effectiveness?</p>
+        <div {...stylex.attrs(styles.matchupStage)}>
+          <div {...stylex.attrs(styles.matchupSide)}>
+            <span {...stylex.attrs(styles.matchupSideLabel)}>Attacking</span>
+            <TypeBadge
+              type={matchupAtk}
+              size="md"
+              link={false}
+              tooltip={false}
+            />
+          </div>
+          <span {...stylex.attrs(styles.matchupArrow)} aria-hidden="true"
+            >→</span
+          >
+          <div {...stylex.attrs(styles.matchupSide)}>
+            <span {...stylex.attrs(styles.matchupSideLabel)}>Defending</span>
+            <div {...stylex.attrs(styles.matchupDefRow)}>
+              {#each matchupDef as d}
+                <TypeBadge type={d} size="md" link={false} tooltip={false} />
+              {/each}
+            </div>
+          </div>
+        </div>
+
+        <div {...stylex.attrs(styles.matchupChoices)}>
+          {#each MATCHUP_CHOICES as c}
+            {@const isExpected = revealed && c.value === matchupExpected}
+            {@const isWrongPick =
+              revealed &&
+              c.value === matchupGuess &&
+              c.value !== matchupExpected}
+            <button
+              type="button"
+              disabled={revealed}
+              onclick={() => guessMatchup(c.value)}
+              {...stylex.attrs(
+                styles.matchupBtn,
+                isExpected && styles.matchupBtnCorrect,
+                isWrongPick && styles.matchupBtnWrong,
+              )}
+            >
+              <span>{c.label}</span>
+              <kbd {...stylex.attrs(styles.matchupKey)}>{c.key}</kbd>
+            </button>
+          {/each}
+        </div>
+
+        {#if revealed}
+          <p role="status" aria-live="polite" {...stylex.attrs(styles.prompt)}>
+            {matchupOutcome === "correct"
+              ? `Correct! ${multiplierLabel(matchupExpected)}`
+              : `Not quite — it's ${multiplierLabel(matchupExpected)}`}
+          </p>
+          {#if matchupDef.length === 2}
+            {@const m1 = TYPE_CHART[matchupAtk]?.[matchupDef[0]] ?? 1}
+            {@const m2 = TYPE_CHART[matchupAtk]?.[matchupDef[1]] ?? 1}
+            <p {...stylex.attrs(styles.matchupBreakdown)}>
+              {formatName(matchupAtk)} vs {formatName(matchupDef[0])} ({multiplierLabel(
+                m1,
+              )}) × {formatName(matchupDef[1])} ({multiplierLabel(m2)}) = {multiplierLabel(
+                matchupExpected,
+              )}
+            </p>
+          {/if}
+          <div {...stylex.attrs(styles.nextWrap)}>
+            <button
+              onclick={() => newRound()}
+              {...stylex.attrs(styles.nextButton)}>Next Round (↵)</button
+            >
+          </div>
+        {/if}
+        <p {...stylex.attrs(styles.lifetime)}>
+          Lifetime: {stats.correct} correct across {stats.rounds} rounds
+        </p>
+      {:else if target}
         {#if mode === "cry" && !revealed}
           <div {...stylex.attrs(styles.cryStage)}>
             <button
@@ -637,7 +792,10 @@
                 {hint}
               </p>{/if}
             <div {...stylex.attrs(styles.nextWrap)}>
-              <button onclick={newRound} {...stylex.attrs(styles.nextButton)}>
+              <button
+                onclick={() => newRound(true)}
+                {...stylex.attrs(styles.nextButton)}
+              >
                 {mode === "daily"
                   ? "Next Daily Pokémon (↵)"
                   : "Next Pokémon (↵)"}

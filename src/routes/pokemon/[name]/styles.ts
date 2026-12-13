@@ -430,6 +430,27 @@ export const styles = stylex.create({
       "@media (min-width: 64rem)": "span 5",
     },
   },
+  offenseSection: {
+    marginTop: "1rem",
+    paddingTop: "0.875rem",
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: tokens.border,
+  },
+  subSectionTitle: {
+    marginBottom: "0.625rem",
+    fontFamily: tokens.fontMono,
+    fontSize: "10px",
+    fontWeight: 800,
+    letterSpacing: "0.08em",
+    textTransform: "uppercase",
+    color: tokens.muted,
+  },
+  offenseRows: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.5rem",
+  },
   bentoAbilities: {
     gridColumn: {
       default: "auto",
@@ -780,6 +801,45 @@ export const styles = stylex.create({
     paddingInline: "0.625rem",
     paddingBlock: "0.45rem",
     fontSize: "0.8125rem",
+  },
+  moveRowStab: {
+    borderColor: `color-mix(in srgb, ${tokens.accent} 32%, ${tokens.bd6})`,
+    backgroundColor: `color-mix(in srgb, ${tokens.accent} 7%, ${tokens.surface2})`,
+  },
+  stabBtn: {
+    cursor: "pointer",
+    borderRadius: motion.radiusControl,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.bd10,
+    backgroundColor: tokens.surface2,
+    paddingInline: "0.625rem",
+    paddingBlock: "0.4rem",
+    fontFamily: tokens.fontMono,
+    fontSize: "11px",
+    fontWeight: 700,
+    color: tokens.muted,
+    ":hover": {
+      color: tokens.text,
+      borderColor: tokens.bd20,
+    },
+  },
+  stabBtnActive: {
+    borderColor: tokens.accent,
+    backgroundColor: `color-mix(in srgb, ${tokens.accent} 18%, transparent)`,
+    color: tokens.accent,
+  },
+  stabPower: {
+    color: tokens.accent,
+    fontWeight: 800,
+  },
+  stabPill: {
+    fontFamily: tokens.fontMono,
+    fontSize: "9px",
+    fontWeight: 800,
+    color: tokens.accent,
+    letterSpacing: "0.04em",
+    flexShrink: 0,
   },
   moveLevel: {
     width: "1.85rem",

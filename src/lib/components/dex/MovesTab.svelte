@@ -1,15 +1,19 @@
 <script lang="ts">
   import { page } from "$app/state";
+  import { resolve } from "$app/paths";
   import {
+    getAllMoveNames,
     getMovesSlice,
     getMovesTotal,
     getMoveLearners,
     searchMoves,
+    type Learner,
   } from "#lib/api.js";
   import {
     ALL_TYPES,
     TYPE_COLORS,
     formatName,
+    spriteUrl,
     type MoveDetail,
   } from "#lib/pokemon-types.js";
   import TypeBadge from "#lib/components/TypeBadge.svelte";
@@ -19,6 +23,7 @@
   import Skeleton from "#lib/components/Skeleton.svelte";
   import InfiniteScroll from "#lib/components/InfiniteScroll.svelte";
   import LearnerList from "#lib/components/LearnerList.svelte";
+  import PokemonImage from "#lib/components/PokemonImage.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import { onMount } from "svelte";
@@ -42,6 +47,15 @@
   let classFilter = $state("");
   let sortBy = $state<"name" | "power" | "accuracy" | "pp">("name");
   let stalled = $state(false);
+
+  let comboOpen = $state(false);
+  let comboMoves = $state<string[]>([]);
+  let comboInput = $state("");
+  let allMoveNames = $state<{ name: string; id: number }[]>([]);
+  let comboLearners = $state<Learner[]>([]);
+  let comboLoading = $state(false);
+  let comboError = $state(false);
+  let comboGen = 0;
 
   const DAMAGE_CLASSES = ["physical", "special", "status"];
 
@@ -78,6 +92,9 @@
   }
 
   onMount(async () => {
+    getAllMoveNames()
+      .then((list) => (allMoveNames = list))
+      .catch(() => {});
     try {
       total = await getMovesTotal();
       await loadMore();
@@ -85,6 +102,64 @@
       error = e.message;
       loading = false;
     }
+  });
+
+  function toggleComboMove(moveName: string) {
+    if (comboMoves.includes(moveName)) {
+      comboMoves = comboMoves.filter((m) => m !== moveName);
+    } else if (comboMoves.length < 4) {
+      comboMoves = [...comboMoves, moveName];
+      comboOpen = true;
+    }
+    comboInput = "";
+  }
+
+  let comboSuggestions = $derived.by(() => {
+    const raw = comboInput.trim().toLowerCase();
+    if (!raw || comboMoves.length >= 4) return [];
+    const slug = raw.replace(/\s+/g, "-");
+    return allMoveNames
+      .filter(
+        (m) =>
+          !comboMoves.includes(m.name) &&
+          (m.name.includes(slug) || m.name.replace(/-/g, " ").includes(raw)),
+      )
+      .slice(0, 8);
+  });
+
+  $effect(() => {
+    const selected = [...comboMoves];
+    if (selected.length === 0) {
+      comboLearners = [];
+      comboLoading = false;
+      comboError = false;
+      return;
+    }
+    const gen = ++comboGen;
+    comboLoading = true;
+    comboError = false;
+    Promise.all(selected.map((m) => getMoveLearners(m)))
+      .then((lists) => {
+        if (gen !== comboGen) return;
+        const firstMap = new Map(lists[0].map((p) => [p.id, p]));
+        let sharedIds = new Set(firstMap.keys());
+        for (let i = 1; i < lists.length; i++) {
+          const nextIds = new Set(lists[i].map((p) => p.id));
+          sharedIds = new Set([...sharedIds].filter((id) => nextIds.has(id)));
+        }
+        comboLearners = [...sharedIds]
+          .map((id) => firstMap.get(id)!)
+          .sort((a, b) => a.id - b.id);
+      })
+      .catch(() => {
+        if (gen === comboGen) {
+          comboError = true;
+          comboLearners = [];
+        }
+      })
+      .finally(() => {
+        if (gen === comboGen) comboLoading = false;
+      });
   });
 
   // Search across the entire PokeAPI move catalog when a query is entered.
@@ -199,6 +274,13 @@
           {moves.length} / {total} loaded
         </span>
       {/if}
+      <FilterChip
+        label={comboMoves.length
+          ? `Move Combo (${comboMoves.length})`
+          : "Move Combo"}
+        active={comboOpen || comboMoves.length > 0}
+        onclick={() => (comboOpen = !comboOpen)}
+      />
     </div>
     <select
       data-branded
@@ -212,6 +294,120 @@
       <option value="pp">Sort: PP ↓</option>
     </select>
   </div>
+
+  {#if comboOpen}
+    <div {...stylex.attrs(shared.panel, styles.comboPanel)}>
+      <div {...stylex.attrs(styles.comboHead)}>
+        <span {...stylex.attrs(styles.comboTitle)}>
+          Move Combo Finder — Learns all selected moves ({comboMoves.length}/4)
+        </span>
+        <div {...stylex.attrs(styles.comboHeadActions)}>
+          {#if comboMoves.length > 0}
+            <button
+              type="button"
+              onclick={() => (comboMoves = [])}
+              {...stylex.attrs(styles.comboClearBtn)}
+            >
+              Clear
+            </button>
+          {/if}
+          <button
+            type="button"
+            onclick={() => (comboOpen = false)}
+            aria-label="Hide Move Combo Finder"
+            {...stylex.attrs(styles.comboCloseBtn)}
+          >
+            <Icon name="close" size="xs" />
+          </button>
+        </div>
+      </div>
+
+      <div {...stylex.attrs(styles.comboPickerRow)}>
+        {#each comboMoves as cm}
+          <button
+            type="button"
+            onclick={() => toggleComboMove(cm)}
+            aria-label={`Remove ${formatName(cm)}`}
+            {...stylex.attrs(styles.comboMoveChip)}
+          >
+            <span>{formatName(cm)}</span>
+            <span aria-hidden="true">×</span>
+          </button>
+        {/each}
+        {#if comboMoves.length < 4}
+          <input
+            type="search"
+            bind:value={comboInput}
+            placeholder="Add move (e.g. stealth rock, u-turn)..."
+            aria-label="Add move to combo filter"
+            {...stylex.attrs(styles.comboInput)}
+          />
+        {/if}
+      </div>
+
+      {#if comboSuggestions.length > 0}
+        <div {...stylex.attrs(styles.comboSuggestions)}>
+          {#each comboSuggestions as sg}
+            <button
+              type="button"
+              onclick={() => toggleComboMove(sg.name)}
+              {...stylex.attrs(styles.comboSuggestBtn)}
+            >
+              + {formatName(sg.name)}
+            </button>
+          {/each}
+        </div>
+      {/if}
+
+      {#if comboMoves.length === 0}
+        <p {...stylex.attrs(styles.comboHint)}>
+          Pick 2–4 moves above or click "+ Combo" on any move card below.
+        </p>
+      {:else if comboLoading}
+        <div {...stylex.attrs(styles.comboLoading)}>
+          <Pokeball spinning sx={styles.pokeballSm} />
+        </div>
+      {:else if comboError}
+        <p {...stylex.attrs(styles.comboHint)}>
+          Couldn't load learners for all selected moves.
+        </p>
+      {:else}
+        <div {...stylex.attrs(styles.comboResultMeta)}>
+          {comboLearners.length} Pokémon learn {comboMoves
+            .map(formatName)
+            .join(" + ")}
+          {#if comboMoves.length === 1}
+            — add another move to intersect
+          {/if}
+        </div>
+        {#if comboLearners.length === 0}
+          <p {...stylex.attrs(styles.comboHint)}>
+            No Pokémon learn all selected moves together.
+          </p>
+        {:else}
+          <div {...stylex.attrs(styles.comboResultGrid)}>
+            {#each comboLearners as p (p.id)}
+              <a
+                href={resolve(`pokemon/${p.name}`)}
+                title="Open Pokémon (Shift+Click to inspect)"
+                {...stylex.attrs(styles.comboLearnerLink)}
+              >
+                <PokemonImage
+                  src={spriteUrl(p.id)}
+                  id={p.id}
+                  alt={p.name}
+                  sx={styles.comboSprite}
+                />
+                <span {...stylex.attrs(styles.comboLearnerName)}>
+                  {formatName(p.name)}
+                </span>
+              </a>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+    </div>
+  {/if}
 </div>
 
 {#if loading && !search.trim()}
@@ -232,6 +428,7 @@
 {:else}
   <div {...stylex.attrs(styles.grid)}>
     {#each filtered as m, i (m.name)}
+      {@const inCombo = comboMoves.includes(m.name)}
       <div
         data-defer={i >= 18 ? "compact" : undefined}
         {...stylex.attrs(shared.panel, styles.card)}
@@ -266,14 +463,28 @@
         {#if m.effect}<p {...stylex.attrs(styles.effect)}>
             {m.effect}
           </p>{/if}
-        {#if m.learned_by_count != null && m.learned_by_count > 0}
-          <LearnerList
-            name={m.name}
-            count={m.learned_by_count}
-            label={(n) => `Learned by ${n}`}
-            fetchNames={getMoveLearners}
-          />
-        {/if}
+        <div {...stylex.attrs(styles.cardFooter)}>
+          {#if m.learned_by_count != null && m.learned_by_count > 0}
+            <LearnerList
+              name={m.name}
+              count={m.learned_by_count}
+              label={(n) => `Learned by ${n}`}
+              fetchNames={getMoveLearners}
+            />
+          {/if}
+          <button
+            type="button"
+            onclick={() => toggleComboMove(m.name)}
+            disabled={!inCombo && comboMoves.length >= 4}
+            aria-pressed={inCombo}
+            {...stylex.attrs(
+              styles.cardComboBtn,
+              inCombo && styles.cardComboBtnActive,
+            )}
+          >
+            {inCombo ? "✓ Combo" : "+ Combo"}
+          </button>
+        </div>
       </div>
     {/each}
     {#if !search.trim() && loadingMore}

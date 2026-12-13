@@ -375,6 +375,17 @@
         <div {...stylex.attrs(styles.desktopActions)}>
           <button
             type="button"
+            onclick={() => (shortcutsOpen = true)}
+            title="View all keyboard shortcuts (?)"
+            {...stylex.attrs(styles.shiftHintBtn)}
+          >
+            <kbd {...stylex.attrs(shared.kbd)}>Shift</kbd>
+            <span>+</span>
+            <kbd {...stylex.attrs(shared.kbd)}>Click</kbd>
+            <span>any Pokémon to quick inspect</span>
+          </button>
+          <button
+            type="button"
             onclick={() => (paletteOpen = true)}
             {...stylex.attrs(styles.cmdBtn)}
             aria-label="Open quick jump palette"

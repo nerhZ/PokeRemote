@@ -60,9 +60,49 @@
   let recent = $state<ReturnType<typeof getRecent>>([]);
   type SpecialFilter = "" | "legendary" | "mythical" | "non-legendary";
 
+  const STAT_ROLES = [
+    {
+      id: "fast",
+      label: "Fast",
+      title: "Base Speed ≥ 110",
+      test: (p: CachedPokemonSummary) => statAt(p, 5) >= 110,
+    },
+    {
+      id: "bulky",
+      label: "Bulky",
+      title: "HP + Def + SpD ≥ 280",
+      test: (p: CachedPokemonSummary) =>
+        statAt(p, 0) + statAt(p, 2) + statAt(p, 4) >= 280,
+    },
+    {
+      id: "physical",
+      label: "Physical",
+      title: "Base Attack ≥ 115",
+      test: (p: CachedPokemonSummary) => statAt(p, 1) >= 115,
+    },
+    {
+      id: "special",
+      label: "Special",
+      title: "Base Sp. Atk ≥ 115",
+      test: (p: CachedPokemonSummary) => statAt(p, 3) >= 115,
+    },
+    {
+      id: "high-bst",
+      label: "BST 500+",
+      title: "Base Stat Total ≥ 500",
+      test: (p: CachedPokemonSummary) => (p.bst ?? 0) >= 500,
+    },
+  ] as const;
+
+  type RoleId = (typeof STAT_ROLES)[number]["id"];
+  const ROLE_BY_ID = Object.fromEntries(
+    STAT_ROLES.map((r) => [r.id, r]),
+  ) as Record<RoleId, (typeof STAT_ROLES)[number]>;
+
   let showFavoritesOnly = $state(false);
   let special = $state<SpecialFilter>("");
   let activeResists = $state<string[]>([]);
+  let activeRoles = $state<RoleId[]>([]);
   let expandedId = $state<number | null>(null);
 
   const sync = pageUrlSync("/");
@@ -98,6 +138,7 @@
     if (!isHome) return;
     if (untrack(() => page.url.searchParams.get("type"))) return;
     if (untrack(() => page.url.searchParams.get("resists"))) return;
+    if (untrack(() => page.url.searchParams.get("role"))) return;
     if (untrack(() => page.url.searchParams.get("gen"))) return;
     if (untrack(() => page.url.searchParams.get("special"))) return;
     if (untrack(() => page.url.searchParams.get("q"))) return;
@@ -111,6 +152,7 @@
     }
     if (untrack(() => activeGens.length > 0)) activeGens = [];
     if (untrack(() => activeResists.length > 0)) activeResists = [];
+    if (untrack(() => activeRoles.length > 0)) activeRoles = [];
     if (untrack(() => special)) special = "";
     if (untrack(() => sortBy !== "id-asc")) sortBy = "id-asc";
   });
@@ -261,6 +303,25 @@
       : [];
   });
 
+  function setRoles(next: RoleId[]) {
+    activeRoles = next;
+    lastRoleParam = next.join(",");
+    const params = new URLSearchParams();
+    if (next.length) params.set("role", next.join(","));
+    else sync.clearPageState();
+    sync.pushMerged(params, next.length ? [] : ["role"]);
+  }
+
+  let lastRoleParam = "";
+  $effect(() => {
+    const rParam = page.url.searchParams.get("role") ?? "";
+    if (rParam === lastRoleParam) return;
+    lastRoleParam = rParam;
+    activeRoles = rParam
+      ? rParam.split(",").filter((r): r is RoleId => r in ROLE_BY_ID)
+      : [];
+  });
+
   function toggleType(t: string) {
     const sel = activeTypes.includes(t);
     setTypes(sel ? activeTypes.filter((x) => x !== t) : [...activeTypes, t]);
@@ -301,12 +362,13 @@
       types?: string[];
       gens?: string[];
       resists?: string[];
+      roles?: RoleId[];
       search?: string;
       favs?: boolean;
       special?: SpecialFilter;
     },
   ): CachedPokemonSummary[] {
-    const { types, gens, resists, search, favs, special: sp } = opts;
+    const { types, gens, resists, roles, search, favs, special: sp } = opts;
     let result = list;
     if (favs) {
       const favIds = new Set(favorites.map((f) => f.id));
@@ -333,6 +395,9 @@
           ),
       );
     }
+    if (roles && roles.length > 0) {
+      result = result.filter((p) => roles.every((r) => ROLE_BY_ID[r].test(p)));
+    }
     if (gens && gens.length > 0) {
       result = result.filter((p) => gens.includes(p.gen));
     }
@@ -355,6 +420,7 @@
       types: activeTypes,
       gens: activeGens,
       resists: activeResists,
+      roles: activeRoles,
       search: searchQuery,
       favs: showFavoritesOnly,
       special,
@@ -369,6 +435,7 @@
     for (const p of applyFilters(allPokemon, {
       types: activeTypes,
       resists: activeResists,
+      roles: activeRoles,
       search: searchQuery,
       favs: showFavoritesOnly,
       special,
@@ -386,6 +453,7 @@
         types: activeTypes.includes(t) ? activeTypes : [...activeTypes, t],
         gens: activeGens,
         resists: activeResists,
+        roles: activeRoles,
         search: searchQuery,
         favs: showFavoritesOnly,
         special,
@@ -402,6 +470,7 @@
         types: activeTypes,
         gens: [gen.label],
         resists: activeResists,
+        roles: activeRoles,
         search: searchQuery,
         favs: showFavoritesOnly,
         special,
@@ -418,9 +487,29 @@
         types: activeTypes,
         gens: activeGens,
         resists: activeResists,
+        roles: activeRoles,
         search: searchQuery,
         favs: showFavoritesOnly,
         special: s,
+      }).length;
+    }
+    return counts;
+  });
+
+  let roleCounts = $derived.by(() => {
+    const counts = {} as Record<RoleId, number>;
+    if (loadPhase !== "ready") return counts;
+    for (const r of STAT_ROLES) {
+      counts[r.id] = applyFilters(allPokemon, {
+        types: activeTypes,
+        gens: activeGens,
+        resists: activeResists,
+        roles: activeRoles.includes(r.id)
+          ? activeRoles
+          : [...activeRoles, r.id],
+        search: searchQuery,
+        favs: showFavoritesOnly,
+        special,
       }).length;
     }
     return counts;
@@ -479,6 +568,7 @@
         types: activeTypes,
         gens: activeGens,
         resists: activeResists,
+        roles: activeRoles,
         favs: showFavoritesOnly,
         special,
       }),
@@ -527,6 +617,7 @@
     activeTypes.length +
       activeGens.length +
       activeResists.length +
+      activeRoles.length +
       (special ? 1 : 0) +
       (showFavoritesOnly ? 1 : 0),
   );
@@ -539,11 +630,13 @@
     activeTypes = [];
     activeGens = [];
     activeResists = [];
+    activeRoles = [];
     special = "";
     sortBy = "id-asc";
     lastTypeParam = "";
     lastGenParam = "";
     lastResistsParam = "";
+    lastRoleParam = "";
     lastSpecialParam = "";
     lastQParam = "";
     lastSortParam = "";
@@ -888,6 +981,36 @@
             />
           </div>
         </div>
+
+        <div {...stylex.attrs(styles.filterGroup)}>
+          <span {...stylex.attrs(styles.filterGroupLabel)}>Stat Role · AND</span
+          >
+          <div {...stylex.attrs(styles.chipRow)}>
+            <FilterChip
+              label="All"
+              active={activeRoles.length === 0}
+              variant="inverted"
+              onclick={() => setRoles([])}
+            />
+            {#each STAT_ROLES as role}
+              <FilterChip
+                label={role.label}
+                title={role.title}
+                active={activeRoles.includes(role.id)}
+                count={roleCounts[role.id]}
+                disabled={loadPhase === "ready" &&
+                  !activeRoles.includes(role.id) &&
+                  (roleCounts[role.id] ?? 0) === 0}
+                onclick={() =>
+                  setRoles(
+                    activeRoles.includes(role.id)
+                      ? activeRoles.filter((x) => x !== role.id)
+                      : [...activeRoles, role.id],
+                  )}
+              />
+            {/each}
+          </div>
+        </div>
       </aside>
 
       <!-- Main Pokédex Content Area -->
@@ -1072,7 +1195,7 @@
                         <button
                           type="button"
                           onclick={(e) => onInspect(e, p.name)}
-                          title="Quick inspect"
+                          title="Quick inspect (or Shift+Click any Pokémon)"
                           aria-label={`Quick inspect ${formatName(p.name)}`}
                           {...stylex.attrs(styles.cardIconBtn)}
                         >
@@ -1187,7 +1310,7 @@
                           onclick={(e) => onInspect(e, p.name)}
                           {...stylex.attrs(styles.cardIconBtn)}
                           aria-label={`Quick inspect ${formatName(p.name)}`}
-                          title="Quick inspect"
+                          title="Quick inspect (or Shift+Click any Pokémon)"
                         >
                           <Icon name="eye" size="xs" />
                         </button>
