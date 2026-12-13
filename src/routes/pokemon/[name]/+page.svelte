@@ -556,7 +556,7 @@
                 <span>{inDock ? "In Dock" : "Team Dock"}</span>
               </button>
               <a
-                href={resolve("compare") + `?a=${pokemon.name}`}
+                href={`${resolve("/matchup")}?tab=compare&a=${pokemon.name}`}
                 {...stylex.attrs(styles.chip)}
               >
                 <Icon name="compare" size="xs" />
@@ -570,7 +570,7 @@
                 <span>Team Builder</span>
               </a>
               <a
-                href={resolve("damage-calc") + `?att=${pokemon.name}`}
+                href={`${resolve("/matchup")}?tab=calc&a=${pokemon.name}`}
                 {...stylex.attrs(styles.chip)}
               >
                 <Icon name="sword" size="xs" />
@@ -791,8 +791,8 @@
               >
                 <div {...stylex.attrs(styles.abilityHead)}>
                   <a
-                    href={`${resolve("/abilities")}?q=${encodeURIComponent(ability.name)}`}
-                    title="View in Ability Dex"
+                    href={`${resolve("/reference")}?tab=abilities&q=${encodeURIComponent(ability.name)}`}
+                    title="View in Reference Dex"
                     {...stylex.attrs(styles.abilityName)}
                     >{formatName(ability.name)}</a
                   >
@@ -1002,7 +1002,7 @@
                         />
                       </span>
                       <a
-                        href={`${resolve("/moves")}?q=${encodeURIComponent(m.name)}`}
+                        href={`${resolve("/reference")}?tab=moves&q=${encodeURIComponent(m.name)}`}
                         {...stylex.attrs(styles.moveNameLink)}
                         >{formatName(m.name)}</a
                       >
@@ -1011,7 +1011,7 @@
                       </span>
                       {#if m.power}
                         <a
-                          href={`${resolve("/damage-calc")}?att=${pokemon?.name ?? ""}&move=${m.name}`}
+                          href={`${resolve("/matchup")}?tab=calc&a=${pokemon?.name ?? ""}&move=${m.name}`}
                           title="Test in Damage Calculator"
                           aria-label={`Test ${formatName(m.name)} in Damage Calculator`}
                           {...stylex.attrs(styles.moveCalcLink)}

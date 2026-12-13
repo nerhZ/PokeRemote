@@ -1,5 +1,5 @@
-﻿import * as stylex from "@stylexjs/stylex";
-import { tokens } from "../../lib/styles/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import { tokens } from "../../styles/tokens.stylex";
 
 export const styles = stylex.create({
   filters: {
@@ -23,6 +23,10 @@ export const styles = stylex.create({
     flexWrap: "wrap",
     alignItems: "center",
     gap: "0.375rem",
+  },
+  countMeta: {
+    fontSize: "0.75rem",
+    color: tokens.muted,
   },
   grid: {
     marginBottom: "2rem",

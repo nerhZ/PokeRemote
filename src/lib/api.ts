@@ -11,8 +11,6 @@ import {
   type PokemonFormSummary,
   type PokemonMoves,
   type EvolutionStage,
-  type RankingPokemon,
-  type RankingStatKey,
 } from "#lib/pokemon-types.js";
 
 const API_BASE = "https://pokeapi.co/api/v2";
@@ -757,15 +755,6 @@ const fetchPokemonMoves = async (
   };
 };
 
-const RANKINGS_CACHE_KEY = "pokeremote:rankings";
-const RANKINGS_CACHE_VERSION = 4;
-
-interface RankingsCache {
-  version: number;
-  data: RankingPokemon[];
-  pokemonCount: number;
-}
-
 function readCache<T>(key: string, version: number): T | null {
   try {
     const raw = localStorage.getItem(key);
@@ -809,98 +798,6 @@ function validateInBackground(
       if (payload) writeCache(key, version, payload);
     } catch {}
   })();
-}
-
-export const getStatRankings = async (
-  onProgress?: (done: number, total: number) => void,
-): Promise<{
-  data: RankingPokemon[];
-  fromCache: boolean;
-}> => {
-  const cached = readCache<RankingsCache>(
-    RANKINGS_CACHE_KEY,
-    RANKINGS_CACHE_VERSION,
-  );
-  if (cached?.data?.length) {
-    // Serve the cached rankings instantly; validate the live count in the
-    // background and rebuild only when it changed (offline keeps the cache).
-    validateInBackground(
-      RANKINGS_CACHE_KEY,
-      RANKINGS_CACHE_VERSION,
-      `${API_BASE}/pokemon`,
-      cached.pokemonCount,
-      async (pokemonCount) => {
-        const fresh = await rebuildRankings(pokemonCount, onProgress);
-        if (fresh.length === 0) return null;
-        return { data: fresh, pokemonCount };
-      },
-    );
-    return { data: cached.data, fromCache: true };
-  }
-
-  const pokemonCount = await fetchResourceCount(`${API_BASE}/pokemon`);
-  const count = pokemonCount || TOTAL_POKEMON;
-  const fresh = await rebuildRankings(count, onProgress);
-
-  if (fresh.length > 0) {
-    writeCache(RANKINGS_CACHE_KEY, RANKINGS_CACHE_VERSION, {
-      data: fresh,
-      pokemonCount: count,
-    });
-  }
-  return { data: fresh, fromCache: false };
-};
-
-async function rebuildRankings(
-  count: number,
-  onProgress?: (done: number, total: number) => void,
-): Promise<RankingPokemon[]> {
-  const listData = await fetchJson(
-    `${API_BASE}/pokemon?limit=${count}&offset=0`,
-  );
-
-  const results = await inBatches(
-    listData.results,
-    25,
-    async (p: any): Promise<RankingPokemon | null> => {
-      const id = parseIdFromUrl(p.url);
-      try {
-        const d = await fetchJson(`${API_BASE}/pokemon/${id}`);
-        const stats: Record<RankingStatKey, number> = {
-          hp: 0,
-          attack: 0,
-          defense: 0,
-          special_attack: 0,
-          special_defense: 0,
-          speed: 0,
-          total: 0,
-          base_experience: d.base_experience ?? 0,
-          height: d.height ?? 0,
-          weight: d.weight ?? 0,
-          moves_count: d.moves?.length ?? 0,
-        };
-        let total = 0;
-        for (const s of d.stats) {
-          const key = s.stat.name.replace("-", "_") as RankingStatKey;
-          if (key in stats) {
-            stats[key] = s.base_stat;
-            total += s.base_stat;
-          }
-        }
-        stats.total = total;
-        return {
-          name: p.name,
-          id,
-          types: d.types.map((t: any) => t.type.name),
-          stats,
-        };
-      } catch {
-        return null;
-      }
-    },
-    onProgress,
-  );
-  return results.filter((r): r is RankingPokemon => r != null);
 }
 
 const AUTOCOMPLETE_CACHE_KEY = "pokeremote:autocomplete";
@@ -1051,6 +948,10 @@ export interface CachedPokemonSummary {
   /** [hp, atk, def, spa, spd, spe] base stats for inline Table View & sorting. */
   stats: number[];
   bst: number;
+  base_experience: number;
+  height: number;
+  weight: number;
+  moves_count: number;
   form_count: number;
   forms: PokemonFormSummary[];
   gen: string;
@@ -1065,7 +966,7 @@ interface GridCache {
 }
 
 const GRID_CACHE_KEY = "pokeremote:grid-cache";
-const GRID_CACHE_VERSION = 5;
+const GRID_CACHE_VERSION = 6;
 
 export async function getAllPokemonSummaries(
   onProgress?: (done: number, total: number) => void,
@@ -1156,6 +1057,10 @@ async function buildGridCache(
         types,
         stats,
         bst,
+        base_experience: pokeData?.base_experience ?? 0,
+        height: pokeData?.height ?? 0,
+        weight: pokeData?.weight ?? 0,
+        moves_count: pokeData?.moves?.length ?? 0,
         form_count: forms.length,
         forms,
         gen: getGeneration(speciesId),
@@ -1170,6 +1075,10 @@ async function buildGridCache(
         types: [],
         stats: [0, 0, 0, 0, 0, 0],
         bst: 0,
+        base_experience: 0,
+        height: 0,
+        weight: 0,
+        moves_count: 0,
         form_count: 1,
         forms: [defaultFormSummary(s.name, speciesId)],
         gen: getGeneration(speciesId),

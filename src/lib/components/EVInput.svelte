@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { EV_STATS, evTotal, type EvSpread } from "#lib/storage.js";
+  import { EV_STATS, evTotal, zeroEvs, type EvSpread } from "#lib/storage.js";
   import { clamp } from "#lib/utils.js";
   import * as stylex from "@stylexjs/stylex";
   import { dynamic } from "../styles/dynamic.stylex";
@@ -8,6 +8,7 @@
   let {
     evs,
     oninput,
+    onpreset,
     onIvInput,
     onIvChange = () => {},
     iv,
@@ -18,6 +19,7 @@
   }: {
     evs: EvSpread;
     oninput: (key: keyof EvSpread, value: number) => void;
+    onpreset?: (evs: EvSpread) => void;
     onIvInput?: (value: number) => void;
     onIvChange?: () => void;
     iv?: number;
@@ -26,6 +28,39 @@
     warning?: string;
     cols?: 1 | 2 | 3 | 4 | 5 | 6;
   } = $props();
+
+  const EV_PRESETS: { label: string; title: string; evs: EvSpread }[] = [
+    {
+      label: "Phys",
+      title: "4 HP / 252 Atk / 252 Spe",
+      evs: { hp: 4, atk: 252, def: 0, spa: 0, spd: 0, spe: 252 },
+    },
+    {
+      label: "Spec",
+      title: "4 HP / 252 SpA / 252 Spe",
+      evs: { hp: 4, atk: 0, def: 0, spa: 252, spd: 0, spe: 252 },
+    },
+    {
+      label: "Tank Def",
+      title: "252 HP / 252 Def / 4 SpD",
+      evs: { hp: 252, atk: 0, def: 252, spa: 0, spd: 4, spe: 0 },
+    },
+    {
+      label: "Tank SpD",
+      title: "252 HP / 4 Def / 252 SpD",
+      evs: { hp: 252, atk: 0, def: 4, spa: 0, spd: 252, spe: 0 },
+    },
+    {
+      label: "Bulk Atk",
+      title: "252 HP / 252 Atk / 4 Def",
+      evs: { hp: 252, atk: 252, def: 4, spa: 0, spd: 0, spe: 0 },
+    },
+    {
+      label: "Reset",
+      title: "Clear all EVs",
+      evs: zeroEvs(),
+    },
+  ];
 
   function clampIv(raw: string, fallback: number): number {
     const v = parseInt(raw, 10);
@@ -56,6 +91,24 @@
       <span {...stylex.attrs(styles.warning)}>{warning}</span>
     {/if}
   </div>
+  {#if onpreset}
+    <div
+      {...stylex.attrs(styles.presetRow)}
+      role="group"
+      aria-label="EV spread presets"
+    >
+      {#each EV_PRESETS as p}
+        <button
+          type="button"
+          title={p.title}
+          onclick={() => onpreset({ ...p.evs })}
+          {...stylex.attrs(styles.presetBtn)}
+        >
+          {p.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
   <div
     {...stylex.attrs(
       styles.grid,

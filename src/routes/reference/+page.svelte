@@ -1,0 +1,96 @@
+<script lang="ts">
+  import { page } from "$app/state";
+  import { pageUrlSync } from "#lib/url-state.js";
+  import { tabListKeydown } from "#lib/utils.js";
+  import MovesTab from "#lib/components/dex/MovesTab.svelte";
+  import AbilitiesTab from "#lib/components/dex/AbilitiesTab.svelte";
+  import ItemsTab from "#lib/components/dex/ItemsTab.svelte";
+  import Icon, { type IconName } from "#lib/components/Icon.svelte";
+  import * as stylex from "@stylexjs/stylex";
+  import { shared } from "#lib/styles/shared.stylex.js";
+  import { styles } from "./styles";
+
+  type RefTab = "moves" | "abilities" | "items";
+
+  const TABS: { id: RefTab; label: string; icon: IconName }[] = [
+    { id: "moves", label: "Moves", icon: "move" },
+    { id: "abilities", label: "Abilities", icon: "ability" },
+    { id: "items", label: "Items", icon: "item" },
+  ];
+
+  const sync = pageUrlSync("/reference");
+
+  let activeTab = $derived.by<RefTab>(() => {
+    const raw = page.url.searchParams.get("tab");
+    return raw === "abilities" || raw === "items" ? raw : "moves";
+  });
+
+  function selectTab(next: RefTab) {
+    if (next === activeTab) return;
+    const params = new URLSearchParams();
+    params.set("tab", next);
+    sync.push(params);
+  }
+
+  let tabTitle = $derived(
+    TABS.find((t) => t.id === activeTab)?.label ?? "Moves",
+  );
+</script>
+
+<svelte:head>
+  <title>{tabTitle} — Reference Dex — PokéRemote</title>
+</svelte:head>
+
+<div {...stylex.attrs(shared.toolShell)}>
+  <div {...stylex.attrs(shared.toolHero)}>
+    <h1 {...stylex.attrs(shared.toolHeroTitle)}>Reference Dex</h1>
+    <p {...stylex.attrs(shared.toolHeroText)}>
+      Searchable Moves, Abilities, and Items in one place — jump straight to a
+      tab or inspect learners in-place.
+    </p>
+  </div>
+
+  <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <div
+    role="tablist"
+    aria-label="Reference database section"
+    onkeydown={(e) =>
+      tabListKeydown(
+        e,
+        TABS.map((t) => t.id),
+        activeTab,
+        selectTab,
+      )}
+    {...stylex.attrs(styles.tabBar)}
+  >
+    {#each TABS as t}
+      <button
+        type="button"
+        id={`ref-tab-${t.id}`}
+        role="tab"
+        aria-selected={activeTab === t.id}
+        aria-controls={`ref-panel-${t.id}`}
+        tabindex={activeTab === t.id ? 0 : -1}
+        onclick={() => selectTab(t.id)}
+        {...stylex.attrs(styles.tab, activeTab === t.id && styles.tabActive)}
+      >
+        <Icon name={t.icon} size="xs" />
+        <span>{t.label}</span>
+      </button>
+    {/each}
+  </div>
+
+  <div
+    role="tabpanel"
+    id={`ref-panel-${activeTab}`}
+    aria-labelledby={`ref-tab-${activeTab}`}
+  >
+    {#if activeTab === "moves"}
+      <MovesTab />
+    {:else if activeTab === "abilities"}
+      <AbilitiesTab />
+    {:else}
+      <ItemsTab />
+    {/if}
+  </div>
+</div>

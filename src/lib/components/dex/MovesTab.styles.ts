@@ -1,6 +1,6 @@
-﻿import * as stylex from "@stylexjs/stylex";
-import { motion } from "../../lib/styles/motion.stylex";
-import { tokens } from "../../lib/styles/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import { motion } from "../../styles/motion.stylex";
+import { tokens } from "../../styles/tokens.stylex";
 
 export const styles = stylex.create({
   filterSection: {
@@ -73,10 +73,8 @@ export const styles = stylex.create({
     alignItems: "center",
     gap: "0.375rem",
   },
-  resultNote: {
-    marginBottom: "0.75rem",
+  countMeta: {
     fontSize: "0.75rem",
-    lineHeight: "calc(1 / 0.75)",
     color: tokens.muted,
   },
   grid: {
@@ -112,14 +110,6 @@ export const styles = stylex.create({
     fontSize: "0.875rem",
     lineHeight: "calc(1.25 / 0.875)",
     fontWeight: 700,
-  },
-  damageClass: {
-    marginInlineStart: "auto",
-    flexShrink: 0,
-    fontSize: "10px",
-    fontWeight: 700,
-    color: tokens.tx40,
-    textTransform: "capitalize",
   },
   stats: {
     fontSize: "10px",

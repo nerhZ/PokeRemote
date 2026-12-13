@@ -1,6 +1,6 @@
-﻿import * as stylex from "@stylexjs/stylex";
-import { motion } from "../../lib/styles/motion.stylex";
-import { tokens } from "../../lib/styles/tokens.stylex";
+import * as stylex from "@stylexjs/stylex";
+import { motion } from "../../styles/motion.stylex";
+import { tokens } from "../../styles/tokens.stylex";
 
 export const styles = stylex.create({
   filterSection: {
@@ -9,8 +9,19 @@ export const styles = stylex.create({
     flexDirection: "column",
     gap: "0.75rem",
   },
+  searchRow: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "0.75rem",
+  },
   searchWrap: {
+    width: "100%",
     maxWidth: "28rem",
+  },
+  countMeta: {
+    fontSize: "0.75rem",
+    color: tokens.muted,
   },
   chipRow: {
     display: "flex",

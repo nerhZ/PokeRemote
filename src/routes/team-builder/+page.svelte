@@ -55,6 +55,7 @@
   import EmptyState from "#lib/components/EmptyState.svelte";
   import ClearButton from "#lib/components/ClearButton.svelte";
   import Icon from "#lib/components/Icon.svelte";
+  import { quickInspector } from "#lib/inspector.svelte.js";
   import { clamp, flashCopy, type CopyStatus } from "#lib/utils.js";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
@@ -262,16 +263,16 @@
 
   function calcUrlForSlot(i: number): string {
     const p = team[i];
-    if (!p) return resolve("/damage-calc");
+    if (!p) return `${resolve("/matchup")}?tab=calc`;
     const s = sets[i];
-    const params = new URLSearchParams();
-    params.set("att", p.name);
+    const params = new URLSearchParams({ tab: "calc", a: p.name });
     if (previewLevel !== 50) params.set("al", String(previewLevel));
     if (s?.nature) params.set("n", s.nature);
+    if (s?.item) params.set("it", formatName(s.item));
     if (s?.evs && evTotal(s.evs) > 0) params.set("ae", evsEncode(s.evs));
     const firstMove = s?.moves.find(Boolean);
     if (firstMove) params.set("move", firstMove);
-    return `${resolve("/damage-calc")}?${params.toString()}`;
+    return `${resolve("/matchup")}?${params.toString()}`;
   }
 
   function saveSet() {
@@ -798,7 +799,10 @@
               styles.slotButton,
               dynamic.boxShadow(`inset 0 0 0 1px ${color}40`),
             )}
-            onclick={() => editPokemon(i)}
+            onclick={(e) => {
+              if (e.shiftKey) quickInspector.open(p.name);
+              else editPokemon(i);
+            }}
             title={hoverTitle(i)}
           >
             <PokemonImage
@@ -1015,6 +1019,12 @@
               <EVInput
                 evs={s.evs}
                 oninput={setEv}
+                onpreset={(evs) => {
+                  if (editingIndex == null) return;
+                  evWarning = "";
+                  updateSetAt(editingIndex, { evs });
+                  syncUrl();
+                }}
                 warning={evWarning}
                 cols={3}
               />
@@ -1200,6 +1210,14 @@
                   Find {formatName(st)} Pokémon →
                 </a>
               {/each}
+              {#if teamWeak.length > 0}
+                <a
+                  href={`${resolve("/")}?resists=${teamWeak.join(",")}&view=table&sort=bst-desc`}
+                  {...stylex.attrs(styles.gapLink)}
+                >
+                  Find Pokémon resisting all shared weaknesses →
+                </a>
+              {/if}
             </div>
           </div>
         {/if}

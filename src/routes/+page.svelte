@@ -11,8 +11,10 @@
   import { pageUrlSync } from "#lib/url-state.js";
   import { spriteMode } from "#lib/sprite-mode.svelte.js";
   import { teamDock } from "#lib/team-dock.svelte.js";
+  import { quickInspector } from "#lib/inspector.svelte.js";
   import {
     TYPE_COLORS,
+    TYPE_CHART,
     GEN_RANGES,
     GEN_COLORS,
     ALL_TYPES,
@@ -40,7 +42,6 @@
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import FilterChip from "#lib/components/FilterChip.svelte";
   import Popover from "#lib/components/Popover.svelte";
-  import QuickInspector from "#lib/components/QuickInspector.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import { dynamic } from "../lib/styles/dynamic.stylex";
   import { styles } from "./home.styles";
@@ -57,10 +58,12 @@
   let filtersOpen = $state(false);
   let favorites = $state<FavEntry[]>([]);
   let recent = $state<ReturnType<typeof getRecent>>([]);
+  type SpecialFilter = "" | "legendary" | "mythical" | "non-legendary";
+
   let showFavoritesOnly = $state(false);
-  let special = $state<"legendary" | "mythical" | "">("");
+  let special = $state<SpecialFilter>("");
+  let activeResists = $state<string[]>([]);
   let expandedId = $state<number | null>(null);
-  let inspectingName = $state<string | null>(null);
 
   const sync = pageUrlSync("/");
 
@@ -94,6 +97,7 @@
   $effect(() => {
     if (!isHome) return;
     if (untrack(() => page.url.searchParams.get("type"))) return;
+    if (untrack(() => page.url.searchParams.get("resists"))) return;
     if (untrack(() => page.url.searchParams.get("gen"))) return;
     if (untrack(() => page.url.searchParams.get("special"))) return;
     if (untrack(() => page.url.searchParams.get("q"))) return;
@@ -106,6 +110,7 @@
       showFavoritesOnly = false;
     }
     if (untrack(() => activeGens.length > 0)) activeGens = [];
+    if (untrack(() => activeResists.length > 0)) activeResists = [];
     if (untrack(() => special)) special = "";
     if (untrack(() => sortBy !== "id-asc")) sortBy = "id-asc";
   });
@@ -215,8 +220,9 @@
     sync.pushMerged(params, next.length ? [] : ["gen"]);
   }
 
-  function setSpecial(next: "legendary" | "mythical" | "") {
+  function setSpecial(next: SpecialFilter) {
     special = next;
+    lastSpecialParam = next;
     const params = new URLSearchParams();
     if (next) params.set("special", next);
     else sync.clearPageState();
@@ -228,7 +234,31 @@
     const spParam = page.url.searchParams.get("special") ?? "";
     if (spParam === lastSpecialParam) return;
     lastSpecialParam = spParam;
-    special = spParam === "legendary" || spParam === "mythical" ? spParam : "";
+    special =
+      spParam === "legendary" ||
+      spParam === "mythical" ||
+      spParam === "non-legendary"
+        ? spParam
+        : "";
+  });
+
+  function setResists(next: string[]) {
+    activeResists = next;
+    lastResistsParam = next.join(",");
+    const params = new URLSearchParams();
+    if (next.length) params.set("resists", next.join(","));
+    else sync.clearPageState();
+    sync.pushMerged(params, next.length ? [] : ["resists"]);
+  }
+
+  let lastResistsParam = "";
+  $effect(() => {
+    const rParam = page.url.searchParams.get("resists") ?? "";
+    if (rParam === lastResistsParam) return;
+    lastResistsParam = rParam;
+    activeResists = rParam
+      ? rParam.split(",").filter((t) => ALL_TYPES.includes(t))
+      : [];
   });
 
   function toggleType(t: string) {
@@ -262,7 +292,7 @@
   function onInspect(e: MouseEvent, name: string) {
     e.preventDefault();
     e.stopPropagation();
-    inspectingName = name;
+    quickInspector.open(name);
   }
 
   function applyFilters(
@@ -270,12 +300,13 @@
     opts: {
       types?: string[];
       gens?: string[];
+      resists?: string[];
       search?: string;
       favs?: boolean;
-      special?: "legendary" | "mythical" | "";
+      special?: SpecialFilter;
     },
   ): CachedPokemonSummary[] {
-    const { types, gens, search, favs, special: sp } = opts;
+    const { types, gens, resists, search, favs, special: sp } = opts;
     let result = list;
     if (favs) {
       const favIds = new Set(favorites.map((f) => f.id));
@@ -285,9 +316,22 @@
       result = result.filter((p) => p.is_legendary);
     } else if (sp === "mythical") {
       result = result.filter((p) => p.is_mythical);
+    } else if (sp === "non-legendary") {
+      result = result.filter((p) => !p.is_legendary && !p.is_mythical);
     }
     if (types && types.length > 0) {
       result = result.filter((p) => types.every((t) => p.types.includes(t)));
+    }
+    if (resists && resists.length > 0) {
+      result = result.filter(
+        (p) =>
+          p.types.length > 0 &&
+          resists.every(
+            (atk) =>
+              p.types.reduce((m, def) => m * (TYPE_CHART[atk]?.[def] ?? 1), 1) <
+              1,
+          ),
+      );
     }
     if (gens && gens.length > 0) {
       result = result.filter((p) => gens.includes(p.gen));
@@ -310,6 +354,7 @@
     for (const p of applyFilters(allPokemon, {
       types: activeTypes,
       gens: activeGens,
+      resists: activeResists,
       search: searchQuery,
       favs: showFavoritesOnly,
       special,
@@ -323,6 +368,7 @@
     const avail = new Set<string>();
     for (const p of applyFilters(allPokemon, {
       types: activeTypes,
+      resists: activeResists,
       search: searchQuery,
       favs: showFavoritesOnly,
       special,
@@ -339,6 +385,7 @@
       counts[t] = applyFilters(allPokemon, {
         types: activeTypes.includes(t) ? activeTypes : [...activeTypes, t],
         gens: activeGens,
+        resists: activeResists,
         search: searchQuery,
         favs: showFavoritesOnly,
         special,
@@ -354,6 +401,7 @@
       counts[gen.label] = applyFilters(allPokemon, {
         types: activeTypes,
         gens: [gen.label],
+        resists: activeResists,
         search: searchQuery,
         favs: showFavoritesOnly,
         special,
@@ -365,10 +413,11 @@
   let specialCounts = $derived.by(() => {
     const counts: Record<string, number> = {};
     if (loadPhase !== "ready") return counts;
-    for (const s of ["legendary", "mythical"] as const) {
+    for (const s of ["legendary", "mythical", "non-legendary"] as const) {
       counts[s] = applyFilters(allPokemon, {
         types: activeTypes,
         gens: activeGens,
+        resists: activeResists,
         search: searchQuery,
         favs: showFavoritesOnly,
         special: s,
@@ -381,77 +430,71 @@
     return p.stats?.[idx] ?? 0;
   }
 
+  const NUMERIC_SORT_EXTRACTORS: Record<
+    string,
+    (p: CachedPokemonSummary) => number
+  > = {
+    bst: (p) => p.bst ?? 0,
+    hp: (p) => statAt(p, 0),
+    atk: (p) => statAt(p, 1),
+    def: (p) => statAt(p, 2),
+    spa: (p) => statAt(p, 3),
+    spd: (p) => statAt(p, 4),
+    spe: (p) => statAt(p, 5),
+    exp: (p) => p.base_experience ?? 0,
+    ht: (p) => p.height ?? 0,
+    wt: (p) => p.weight ?? 0,
+    moves: (p) => p.moves_count ?? 0,
+  };
+
+  function sortPokemon(
+    list: CachedPokemonSummary[],
+    sort: string,
+  ): CachedPokemonSummary[] {
+    if (sort === "id-asc") return list.toSorted((a, b) => a.id - b.id);
+    if (sort === "id-desc") return list.toSorted((a, b) => b.id - a.id);
+    if (sort === "name-asc")
+      return list.toSorted((a, b) => a.name.localeCompare(b.name));
+    if (sort === "name-desc")
+      return list.toSorted((a, b) => b.name.localeCompare(a.name));
+    const dash = sort.lastIndexOf("-");
+    if (dash > 0) {
+      const metric = sort.slice(0, dash);
+      const dir = sort.slice(dash + 1);
+      const getVal = NUMERIC_SORT_EXTRACTORS[metric];
+      if (getVal) {
+        return list.toSorted(
+          (a, b) =>
+            (dir === "desc" ? getVal(b) - getVal(a) : getVal(a) - getVal(b)) ||
+            a.id - b.id,
+        );
+      }
+    }
+    return list;
+  }
+
+  let preSearchSorted = $derived.by(() =>
+    sortPokemon(
+      applyFilters(allPokemon, {
+        types: activeTypes,
+        gens: activeGens,
+        resists: activeResists,
+        favs: showFavoritesOnly,
+        special,
+      }),
+      sortBy,
+    ),
+  );
+
+  let rankMap = $derived.by(() => {
+    const map = new Map<number, number>();
+    preSearchSorted.forEach((p, idx) => map.set(p.id, idx + 1));
+    return map;
+  });
+
   let filtered = $derived.by(() => {
-    const result = applyFilters(allPokemon, {
-      types: activeTypes,
-      gens: activeGens,
-      search: searchQuery,
-      favs: showFavoritesOnly,
-      special,
-    });
-    if (sortBy === "id-asc") return result.toSorted((a, b) => a.id - b.id);
-    if (sortBy === "id-desc") return result.toSorted((a, b) => b.id - a.id);
-    if (sortBy === "name-asc")
-      return result.toSorted((a, b) => a.name.localeCompare(b.name));
-    if (sortBy === "name-desc")
-      return result.toSorted((a, b) => b.name.localeCompare(a.name));
-    if (sortBy === "bst-desc")
-      return result.toSorted(
-        (a, b) => (b.bst ?? 0) - (a.bst ?? 0) || a.id - b.id,
-      );
-    if (sortBy === "bst-asc")
-      return result.toSorted(
-        (a, b) => (a.bst ?? 0) - (b.bst ?? 0) || a.id - b.id,
-      );
-    if (sortBy === "hp-desc")
-      return result.toSorted(
-        (a, b) => statAt(b, 0) - statAt(a, 0) || a.id - b.id,
-      );
-    if (sortBy === "hp-asc")
-      return result.toSorted(
-        (a, b) => statAt(a, 0) - statAt(b, 0) || a.id - b.id,
-      );
-    if (sortBy === "atk-desc")
-      return result.toSorted(
-        (a, b) => statAt(b, 1) - statAt(a, 1) || a.id - b.id,
-      );
-    if (sortBy === "atk-asc")
-      return result.toSorted(
-        (a, b) => statAt(a, 1) - statAt(b, 1) || a.id - b.id,
-      );
-    if (sortBy === "def-desc")
-      return result.toSorted(
-        (a, b) => statAt(b, 2) - statAt(a, 2) || a.id - b.id,
-      );
-    if (sortBy === "def-asc")
-      return result.toSorted(
-        (a, b) => statAt(a, 2) - statAt(b, 2) || a.id - b.id,
-      );
-    if (sortBy === "spa-desc")
-      return result.toSorted(
-        (a, b) => statAt(b, 3) - statAt(a, 3) || a.id - b.id,
-      );
-    if (sortBy === "spa-asc")
-      return result.toSorted(
-        (a, b) => statAt(a, 3) - statAt(b, 3) || a.id - b.id,
-      );
-    if (sortBy === "spd-desc")
-      return result.toSorted(
-        (a, b) => statAt(b, 4) - statAt(a, 4) || a.id - b.id,
-      );
-    if (sortBy === "spd-asc")
-      return result.toSorted(
-        (a, b) => statAt(a, 4) - statAt(b, 4) || a.id - b.id,
-      );
-    if (sortBy === "spe-desc")
-      return result.toSorted(
-        (a, b) => statAt(b, 5) - statAt(a, 5) || a.id - b.id,
-      );
-    if (sortBy === "spe-asc")
-      return result.toSorted(
-        (a, b) => statAt(a, 5) - statAt(b, 5) || a.id - b.id,
-      );
-    return result;
+    if (!searchQuery) return preSearchSorted;
+    return applyFilters(preSearchSorted, { search: searchQuery });
   });
 
   function toggleStatSort(stat: string) {
@@ -473,9 +516,17 @@
     return "";
   }
 
+  const EXTRA_METRIC_COLS = [
+    { label: "Exp", key: "exp" },
+    { label: "Ht", key: "ht" },
+    { label: "Wt", key: "wt" },
+    { label: "Moves", key: "moves" },
+  ] as const;
+
   let activeFilterCount = $derived(
     activeTypes.length +
       activeGens.length +
+      activeResists.length +
       (special ? 1 : 0) +
       (showFavoritesOnly ? 1 : 0),
   );
@@ -487,10 +538,12 @@
     showFavoritesOnly = false;
     activeTypes = [];
     activeGens = [];
+    activeResists = [];
     special = "";
     sortBy = "id-asc";
     lastTypeParam = "";
     lastGenParam = "";
+    lastResistsParam = "";
     lastSpecialParam = "";
     lastQParam = "";
     lastSortParam = "";
@@ -601,6 +654,10 @@
           <option value="spa-desc">Sp. Atk ↓</option>
           <option value="spd-desc">Sp. Def ↓</option>
           <option value="spe-desc">Speed ↓</option>
+          <option value="exp-desc">Base Exp ↓</option>
+          <option value="ht-desc">Height ↓</option>
+          <option value="wt-desc">Weight ↓</option>
+          <option value="moves-desc">Moves ↓</option>
         </select>
 
         <div
@@ -687,6 +744,30 @@
           onclick={() => (recent = clearRecent())}
           {...stylex.attrs(styles.recentClear)}>Clear</button
         >
+      </div>
+    {/if}
+
+    {#if activeResists.length > 0}
+      <div {...stylex.attrs(styles.resistsBanner)}>
+        <span {...stylex.attrs(styles.resistsLabel)}>Resisting</span>
+        {#each activeResists as rt}
+          <button
+            type="button"
+            onclick={() => setResists(activeResists.filter((x) => x !== rt))}
+            aria-label={`Remove ${formatName(rt)} resist filter`}
+            {...stylex.attrs(styles.resistsChip)}
+          >
+            <span>{formatName(rt)}</span>
+            <span aria-hidden="true">×</span>
+          </button>
+        {/each}
+        <button
+          type="button"
+          onclick={() => setResists([])}
+          {...stylex.attrs(styles.recentClear)}
+        >
+          Clear resists
+        </button>
       </div>
     {/if}
 
@@ -796,6 +877,15 @@
               onclick={() =>
                 setSpecial(special === "mythical" ? "" : "mythical")}
             />
+            <FilterChip
+              label="No Legendaries"
+              active={special === "non-legendary"}
+              count={specialCounts["non-legendary"]}
+              disabled={loadPhase === "ready" &&
+                (specialCounts["non-legendary"] ?? 0) === 0}
+              onclick={() =>
+                setSpecial(special === "non-legendary" ? "" : "non-legendary")}
+            />
           </div>
         </div>
       </aside>
@@ -838,6 +928,11 @@
                 <tr>
                   <th
                     scope="col"
+                    {...stylex.attrs(styles.th, styles.thNum, styles.thSticky)}
+                    >Rank</th
+                  >
+                  <th
+                    scope="col"
                     aria-sort={ariaSortDir("id-asc", "id-desc")}
                     {...stylex.attrs(styles.th, styles.thSticky)}
                   >
@@ -846,7 +941,7 @@
                       onclick={() =>
                         setSortBy(sortBy === "id-asc" ? "id-desc" : "id-asc")}
                       {...stylex.attrs(styles.thBtn)}
-                      >#{sortIndicator("id-asc", "id-desc")}</button
+                      >Dex{sortIndicator("id-asc", "id-desc")}</button
                     >
                   </th>
                   <th
@@ -867,7 +962,7 @@
                   <th scope="col" {...stylex.attrs(styles.th, styles.thSticky)}
                     >Types</th
                   >
-                  {#each [{ label: "HP", key: "hp" }, { label: "ATK", key: "atk" }, { label: "DEF", key: "def" }, { label: "SPA", key: "spa" }, { label: "SPD", key: "spd" }, { label: "SPE", key: "spe" }, { label: "BST", key: "bst" }] as col}
+                  {#each [{ label: "HP", key: "hp" }, { label: "ATK", key: "atk" }, { label: "DEF", key: "def" }, { label: "SPA", key: "spa" }, { label: "SPD", key: "spd" }, { label: "SPE", key: "spe" }, { label: "BST", key: "bst" }, ...EXTRA_METRIC_COLS] as col}
                     <th
                       scope="col"
                       aria-sort={ariaSortDir(
@@ -901,10 +996,30 @@
               <tbody>
                 {#each filtered as p, i (p.id)}
                   {@const inDock = teamDock.has(p.id)}
+                  {@const rank = rankMap.get(p.id) ?? i + 1}
+                  {@const topPct = Math.max(
+                    1,
+                    Math.ceil(
+                      (rank / Math.max(1, preSearchSorted.length)) * 100,
+                    ),
+                  )}
                   <tr
                     data-defer={i >= 25 ? "row" : undefined}
                     {...stylex.attrs(styles.tr)}
                   >
+                    <td
+                      title={`#${rank} of ${preSearchSorted.length} (Top ${topPct}%)`}
+                      {...stylex.attrs(
+                        styles.td,
+                        styles.tdMono,
+                        styles.rankCell,
+                        rank === 1 && styles.rankGold,
+                        rank === 2 && styles.rankSilver,
+                        rank === 3 && styles.rankBronze,
+                      )}
+                    >
+                      #{rank}
+                    </td>
                     <td {...stylex.attrs(styles.td, styles.tdMono)}>
                       {formatId(p.id)}
                     </td>
@@ -940,6 +1055,18 @@
                       >
                     {/each}
                     <td {...stylex.attrs(styles.td, styles.tdBst)}>{p.bst}</td>
+                    <td {...stylex.attrs(styles.td, styles.tdMono)}>
+                      {p.base_experience ?? 0}
+                    </td>
+                    <td {...stylex.attrs(styles.td, styles.tdMono)}>
+                      {((p.height ?? 0) / 10).toFixed(1)}m
+                    </td>
+                    <td {...stylex.attrs(styles.td, styles.tdMono)}>
+                      {((p.weight ?? 0) / 10).toFixed(1)}kg
+                    </td>
+                    <td {...stylex.attrs(styles.td, styles.tdMono)}>
+                      {p.moves_count ?? 0}
+                    </td>
                     <td {...stylex.attrs(styles.td)}>
                       <div {...stylex.attrs(styles.tableActions)}>
                         <button
@@ -1194,9 +1321,4 @@
       </div>
     </div>
   </div>
-
-  <QuickInspector
-    name={inspectingName}
-    onClose={() => (inspectingName = null)}
-  />
 </div>

@@ -86,8 +86,8 @@
               {#if child.item || child.held_item}
                 {@const evoItem = child.item ?? child.held_item!}
                 <a
-                  href={`${resolve("/items")}?q=${encodeURIComponent(evoItem)}`}
-                  title={`View ${formatName(evoItem)} in Item Dex`}
+                  href={`${resolve("/reference")}?tab=items&q=${encodeURIComponent(evoItem)}`}
+                  title={`View ${formatName(evoItem)} in Reference Dex`}
                   {...stylex.attrs(styles.conditionText, styles.conditionLink)}
                 >
                   {describe(child)}

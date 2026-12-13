@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { page } from "$app/state";
+  import { resolve } from "$app/paths";
   import {
     ALL_TYPES,
     TYPE_CHART,
@@ -22,6 +24,17 @@
 
   let dualType1 = $state("");
   let dualType2 = $state("");
+
+  let lastTParam = "";
+  $effect(() => {
+    const t1 = page.url.searchParams.get("t1") ?? "";
+    const t2 = page.url.searchParams.get("t2") ?? "";
+    const key = `${t1},${t2}`;
+    if (key === lastTParam) return;
+    lastTParam = key;
+    if (t1 && ALL_TYPES.includes(t1)) dualType1 = t1;
+    if (t2 && ALL_TYPES.includes(t2)) dualType2 = t2;
+  });
 
   let activeRow = $derived(pinnedRow ?? hoverRow);
   let activeCol = $derived(pinnedCol ?? hoverCol);
@@ -110,6 +123,12 @@
         }}
         {...stylex.attrs(styles.dualClear)}>Clear</button
       >
+      <a
+        href={`${resolve("/")}?type=${dualTypes.join(",")}`}
+        {...stylex.attrs(styles.dualPokeLink)}
+      >
+        View {dualTypes.map(formatName).join(" / ")} Pokémon →
+      </a>
     {/if}
     {#if pinnedRow || pinnedCol}
       <button

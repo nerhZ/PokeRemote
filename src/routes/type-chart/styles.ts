@@ -117,6 +117,15 @@ export const styles = stylex.create({
       textDecorationLine: "underline",
     },
   },
+  dualPokeLink: {
+    fontSize: "0.75rem",
+    fontWeight: 600,
+    color: tokens.accent,
+    textDecorationLine: "none",
+    ":hover": {
+      textDecorationLine: "underline",
+    },
+  },
   dualSummary: {
     display: "flex",
     flexWrap: "wrap",

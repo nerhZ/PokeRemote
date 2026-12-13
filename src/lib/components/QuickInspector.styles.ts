@@ -28,6 +28,7 @@ export const styles = stylex.create({
     height: "100%",
   },
   header: {
+    flexShrink: 0,
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
@@ -77,6 +78,7 @@ export const styles = stylex.create({
   },
   body: {
     flexGrow: 1,
+    minHeight: 0,
     overflowY: "auto",
     padding: "1.125rem",
     display: "flex",
@@ -85,6 +87,7 @@ export const styles = stylex.create({
   },
   stage: {
     position: "relative",
+    flexShrink: 0,
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -111,8 +114,9 @@ export const styles = stylex.create({
   art: {
     position: "relative",
     zIndex: 2,
-    width: "10rem",
-    height: "10rem",
+    flexShrink: 0,
+    width: "11rem",
+    height: "11rem",
     objectFit: "contain",
   },
   stageControls: {
@@ -233,6 +237,7 @@ export const styles = stylex.create({
     paddingBlock: "4rem",
   },
   footer: {
+    flexShrink: 0,
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",

@@ -6,7 +6,7 @@ import { formatName, type PokemonDetail } from "#lib/pokemon-types.js";
 
 /** Shared query-param sync + clear behavior for tool pages. */
 export function pageUrlSync(
-  path: "/" | "/compare" | "/damage-calc" | "/team-builder",
+  path: "/" | "/matchup" | "/reference" | "/team-builder",
 ) {
   const base = resolve(path);
   /** Matches the key the layout writes under `pageState:${pathname}` (base-aware). */

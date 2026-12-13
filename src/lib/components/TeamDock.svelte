@@ -22,7 +22,19 @@
 
   const compareHref = $derived(
     teamDock.members.length >= 2
-      ? `${resolve("/compare")}?a=${teamDock.members[0].name}&b=${teamDock.members[1].name}`
+      ? `${resolve("/matchup")}?tab=compare&a=${teamDock.members[0].name}&b=${teamDock.members[1].name}`
+      : "",
+  );
+
+  const calcHref = $derived(
+    teamDock.members.length >= 2
+      ? `${resolve("/matchup")}?tab=calc&a=${teamDock.members[0].name}&b=${teamDock.members[1].name}`
+      : "",
+  );
+
+  const resistsHref = $derived(
+    teamDock.sharedWeaknesses.length > 0
+      ? `${resolve("/")}?resists=${teamDock.sharedWeaknesses.join(",")}&view=table&sort=bst-desc`
       : "",
   );
 </script>
@@ -85,12 +97,16 @@
         </div>
 
         {#if teamDock.sharedWeaknesses.length > 0}
-          <div {...stylex.attrs(styles.weakRow)}>
+          <a
+            href={resistsHref}
+            title="Find Pokémon that resist these weaknesses"
+            {...stylex.attrs(styles.weakRow)}
+          >
             <span {...stylex.attrs(styles.weakLabel)}>Weak</span>
             {#each teamDock.sharedWeaknesses as t}
-              <TypeBadge type={t} size="xs" link={false} />
+              <TypeBadge type={t} size="xs" link={false} tooltip={false} />
             {/each}
-          </div>
+          </a>
         {/if}
 
         <div {...stylex.attrs(styles.actions)}>
@@ -102,9 +118,20 @@
             <a
               href={compareHref}
               title="Compare first 2 slots"
+              aria-label="Compare first 2 slots"
               {...stylex.attrs(styles.ghostBtn)}
             >
               <Icon name="compare" size="xs" />
+            </a>
+          {/if}
+          {#if calcHref}
+            <a
+              href={calcHref}
+              title="Damage Calc first 2 slots"
+              aria-label="Damage Calc first 2 slots"
+              {...stylex.attrs(styles.ghostBtn)}
+            >
+              <Icon name="sword" size="xs" />
             </a>
           {/if}
           <button

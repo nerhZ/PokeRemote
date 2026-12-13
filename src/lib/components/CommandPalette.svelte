@@ -9,7 +9,8 @@
     getAllItemNames,
   } from "#lib/api.js";
   import { gotoRandomPokemon } from "#lib/navigation.js";
-  import { formatName, spriteUrl } from "#lib/pokemon-types.js";
+  import { quickInspector } from "#lib/inspector.svelte.js";
+  import { ALL_TYPES, formatName, spriteUrl } from "#lib/pokemon-types.js";
   import { polyfillDialogLightDismiss } from "#lib/popup.js";
   import { spriteMode } from "#lib/sprite-mode.svelte.js";
   import { exportUserData, importUserData } from "#lib/storage.js";
@@ -21,9 +22,11 @@
   let {
     open = $bindable(false),
     onToggleTheme,
+    onShowShortcuts,
   }: {
     open: boolean;
     onToggleTheme: () => void;
+    onShowShortcuts?: () => void;
   } = $props();
 
   let query = $state("");
@@ -49,50 +52,81 @@
     icon?: IconName;
     pokemonId?: number;
     run: () => void;
+    inspect?: () => void;
   };
 
+  type PageRoute =
+    "/" | "/matchup" | "/team-builder" | "/reference" | "/type-chart" | "/quiz";
+
   const PAGES: {
-    href:
-      | "/"
-      | "/compare"
-      | "/team-builder"
-      | "/damage-calc"
-      | "/rankings"
-      | "/moves"
-      | "/abilities"
-      | "/items"
-      | "/type-chart"
-      | "/quiz";
+    path: PageRoute;
+    query?: string;
     label: string;
     meta: string;
     icon: IconName;
   }[] = [
-    { href: "/", label: "Pokédex", meta: "Browse all species", icon: "dex" },
+    { path: "/", label: "Pokédex", meta: "Browse all species", icon: "dex" },
     {
-      href: "/compare",
+      path: "/",
+      query: "?view=table&sort=bst-desc",
+      label: "Stat Rankings & Table",
+      meta: "Pokédex table view",
+      icon: "table",
+    },
+    {
+      path: "/matchup",
+      query: "?tab=compare",
       label: "Compare Pokémon",
-      meta: "Tool",
+      meta: "1v1 Matchup",
       icon: "compare",
     },
     {
-      href: "/team-builder",
+      path: "/matchup",
+      query: "?tab=calc",
+      label: "Damage Calculator",
+      meta: "1v1 Matchup",
+      icon: "sword",
+    },
+    {
+      path: "/team-builder",
       label: "Team Builder",
       meta: "Tool",
       icon: "team",
     },
     {
-      href: "/damage-calc",
-      label: "Damage Calculator",
-      meta: "Tool",
-      icon: "sword",
+      path: "/reference",
+      query: "?tab=moves",
+      label: "Move Dex",
+      meta: "Reference Dex",
+      icon: "move",
     },
-    { href: "/rankings", label: "Stat Rankings", meta: "Tool", icon: "star" },
-    { href: "/moves", label: "Move Dex", meta: "Dex", icon: "move" },
-    { href: "/abilities", label: "Ability Dex", meta: "Dex", icon: "ability" },
-    { href: "/items", label: "Item Dex", meta: "Dex", icon: "item" },
-    { href: "/type-chart", label: "Type Chart", meta: "Dex", icon: "grid" },
-    { href: "/quiz", label: "Who's That Pokémon?", meta: "Quiz", icon: "quiz" },
+    {
+      path: "/reference",
+      query: "?tab=abilities",
+      label: "Ability Dex",
+      meta: "Reference Dex",
+      icon: "ability",
+    },
+    {
+      path: "/reference",
+      query: "?tab=items",
+      label: "Item Dex",
+      meta: "Reference Dex",
+      icon: "item",
+    },
+    { path: "/type-chart", label: "Type Chart", meta: "Dex", icon: "grid" },
+    { path: "/quiz", label: "Who's That Pokémon?", meta: "Quiz", icon: "quiz" },
   ];
+
+  function findPokemonMatch(token: string) {
+    const slug = token.trim().toLowerCase().replace(/\s+/g, "-");
+    if (!slug) return undefined;
+    return (
+      pokemonList.find((p) => p.name === slug) ??
+      pokemonList.find((p) => p.name.startsWith(slug)) ??
+      pokemonList.find((p) => p.name.includes(slug))
+    );
+  }
 
   $effect(() => {
     const el = dialogEl;
@@ -210,6 +244,17 @@
         },
       },
       {
+        id: "act:shortcuts",
+        group: "Actions",
+        label: "Keyboard Shortcuts",
+        meta: "Shortcut ?",
+        icon: "tools",
+        run: () => {
+          close();
+          onShowShortcuts?.();
+        },
+      },
+      {
         id: "act:export",
         group: "Data",
         label: "Export Backup (JSON)",
@@ -230,14 +275,14 @@
     if (!q) {
       for (const p of PAGES) {
         out.push({
-          id: `page:${p.href}`,
+          id: `page:${p.label}`,
           group: "Pages & Tools",
           label: p.label,
           meta: p.meta,
           icon: p.icon,
           run: () => {
             close();
-            goto(resolve(p.href));
+            goto(resolve(p.path) + (p.query ?? ""));
           },
         });
       }
@@ -247,6 +292,80 @@
 
     const qSlug = q.replace(/\s+/g, "-");
 
+    // 0a. Smart two-Pokémon "vs" / "compare a b" / "calc a b" queries
+    const vsMatch =
+      q.match(/^(.+?)\s+vs\.?\s+(.+)$/i) ??
+      q.match(/^(?:compare|calc)\s+(\S+)\s+(\S+)$/i);
+    if (vsMatch) {
+      const pa = findPokemonMatch(vsMatch[1]);
+      const pb = findPokemonMatch(vsMatch[2]);
+      if (pa && pb) {
+        out.push(
+          {
+            id: `vs:compare:${pa.name}:${pb.name}`,
+            group: "1v1 Matchup",
+            label: `Compare ${formatName(pa.name)} vs ${formatName(pb.name)}`,
+            meta: "Side-by-side stats",
+            icon: "compare",
+            run: () => {
+              close();
+              goto(
+                `${resolve("/matchup")}?tab=compare&a=${pa.name}&b=${pb.name}`,
+              );
+            },
+          },
+          {
+            id: `vs:calc:${pa.name}:${pb.name}`,
+            group: "1v1 Matchup",
+            label: `Damage Calc: ${formatName(pa.name)} → ${formatName(pb.name)}`,
+            meta: "1v1 calculator",
+            icon: "sword",
+            run: () => {
+              close();
+              goto(`${resolve("/matchup")}?tab=calc&a=${pa.name}&b=${pb.name}`);
+            },
+          },
+        );
+      }
+    }
+
+    // 0b. Smart 1- or 2-type filter queries (e.g. "fire flying", "dragon")
+    const typeTokens = [...new Set(q.split(/[\s/,]+/).filter(Boolean))];
+    if (
+      typeTokens.length >= 1 &&
+      typeTokens.length <= 2 &&
+      typeTokens.every((t) => ALL_TYPES.includes(t))
+    ) {
+      const typeLabel = typeTokens.map(formatName).join(" / ");
+      out.push(
+        {
+          id: `type:dex:${typeTokens.join(",")}`,
+          group: "Type Filter",
+          label: `Filter Pokédex: ${typeLabel}`,
+          meta: "Pokédex grid",
+          icon: "dex",
+          run: () => {
+            close();
+            goto(`${resolve("/")}?type=${typeTokens.join(",")}`);
+          },
+        },
+        {
+          id: `type:chart:${typeTokens.join(",")}`,
+          group: "Type Filter",
+          label: `Type Chart: ${typeLabel}`,
+          meta: "Dual-type matchups",
+          icon: "grid",
+          run: () => {
+            close();
+            const qStr = typeTokens[1]
+              ? `?t1=${typeTokens[0]}&t2=${typeTokens[1]}`
+              : `?t1=${typeTokens[0]}`;
+            goto(`${resolve("/type-chart")}${qStr}`);
+          },
+        },
+      );
+    }
+
     // 1. Matching pages & actions
     for (const p of PAGES) {
       if (
@@ -254,14 +373,14 @@
         p.meta.toLowerCase().includes(q)
       ) {
         out.push({
-          id: `page:${p.href}`,
+          id: `page:${p.label}`,
           group: "Pages & Tools",
           label: p.label,
           meta: p.meta,
           icon: p.icon,
           run: () => {
             close();
-            goto(resolve(p.href));
+            goto(resolve(p.path) + (p.query ?? ""));
           },
         });
       }
@@ -294,11 +413,15 @@
         id: `poke:${p.name}`,
         group: "Pokémon",
         label: formatName(p.name),
-        meta: `#${p.id}`,
+        meta: `#${p.id} · ⇧↵ inspect`,
         pokemonId: p.id,
         run: () => {
           close();
           goto(resolve(`pokemon/${p.name}`));
+        },
+        inspect: () => {
+          close();
+          quickInspector.open(p.name);
         },
       });
     }
@@ -314,11 +437,13 @@
         id: `move:${m.name}`,
         group: "Moves",
         label: formatName(m.name),
-        meta: "Move Dex",
+        meta: "Reference Dex",
         icon: "move",
         run: () => {
           close();
-          goto(`${resolve("/moves")}?q=${encodeURIComponent(m.name)}`);
+          goto(
+            `${resolve("/reference")}?tab=moves&q=${encodeURIComponent(m.name)}`,
+          );
         },
       });
     }
@@ -334,11 +459,13 @@
         id: `ab:${a.name}`,
         group: "Abilities",
         label: formatName(a.name),
-        meta: "Ability Dex",
+        meta: "Reference Dex",
         icon: "ability",
         run: () => {
           close();
-          goto(`${resolve("/abilities")}?q=${encodeURIComponent(a.name)}`);
+          goto(
+            `${resolve("/reference")}?tab=abilities&q=${encodeURIComponent(a.name)}`,
+          );
         },
       });
     }
@@ -355,11 +482,13 @@
         id: `item:${it.name}`,
         group: "Items",
         label: formatName(it.name),
-        meta: "Item Dex",
+        meta: "Reference Dex",
         icon: "item",
         run: () => {
           close();
-          goto(`${resolve("/items")}?q=${encodeURIComponent(it.name)}`);
+          goto(
+            `${resolve("/reference")}?tab=items&q=${encodeURIComponent(it.name)}`,
+          );
         },
       });
     }
@@ -391,7 +520,8 @@
       const entry = results[activeIndex];
       if (entry) {
         e.preventDefault();
-        entry.run();
+        if (e.shiftKey && entry.inspect) entry.inspect();
+        else entry.run();
       }
     }
   }
@@ -447,7 +577,10 @@
             data-palette-idx={i}
             aria-selected={i === activeIndex}
             onmouseenter={() => (activeIndex = i)}
-            onclick={entry.run}
+            onclick={(e) => {
+              if (e.shiftKey && entry.inspect) entry.inspect();
+              else entry.run();
+            }}
             {...stylex.attrs(
               styles.item,
               i === activeIndex && styles.itemActive,
@@ -488,10 +621,11 @@
     <div {...stylex.attrs(styles.footer)}>
       <span>
         <kbd {...stylex.attrs(shared.kbd)}>↑↓</kbd> navigate ·
-        <kbd {...stylex.attrs(shared.kbd)}>↵</kbd> select ·
+        <kbd {...stylex.attrs(shared.kbd)}>↵</kbd> open ·
+        <kbd {...stylex.attrs(shared.kbd)}>⇧↵</kbd> inspect ·
         <kbd {...stylex.attrs(shared.kbd)}>Esc</kbd> close
       </span>
-      <span>Pokémon · Moves · Abilities · Items · Backup</span>
+      <span>Try "a vs b" · types · moves · backup</span>
     </div>
 
     <input

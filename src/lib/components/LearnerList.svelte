@@ -1,8 +1,10 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import type { Learner } from "#lib/api.js";
+  import { quickInspector } from "#lib/inspector.svelte.js";
   import { formatId, formatName, spriteUrl } from "#lib/pokemon-types.js";
   import * as stylex from "@stylexjs/stylex";
+  import Icon from "./Icon.svelte";
   import PokemonImage from "./PokemonImage.svelte";
   import Popover from "./Popover.svelte";
   import { styles } from "./LearnerList.styles";
@@ -60,22 +62,37 @@
     {:else}
       <div {...stylex.attrs(styles.grid)}>
         {#each learners as learner}
-          <a
-            href={resolve(`pokemon/${learner.name}`)}
-            {...stylex.attrs(styles.item)}
-          >
-            <PokemonImage
-              src={spriteUrl(learner.id)}
-              id={learner.id}
-              alt=""
-              fetchpriority="low"
-              sx={styles.sprite}
-            />
-            <span {...stylex.attrs(styles.name)}
-              >{formatName(learner.name)}</span
+          <div {...stylex.attrs(styles.row)}>
+            <a
+              href={resolve(`pokemon/${learner.name}`)}
+              {...stylex.attrs(styles.item)}
             >
-            <span {...stylex.attrs(styles.id)}>{formatId(learner.id)}</span>
-          </a>
+              <PokemonImage
+                src={spriteUrl(learner.id)}
+                id={learner.id}
+                alt=""
+                fetchpriority="low"
+                sx={styles.sprite}
+              />
+              <span {...stylex.attrs(styles.name)}
+                >{formatName(learner.name)}</span
+              >
+              <span {...stylex.attrs(styles.id)}>{formatId(learner.id)}</span>
+            </a>
+            <button
+              type="button"
+              data-hit-expand
+              aria-label={`Quick inspect ${formatName(learner.name)}`}
+              title="Quick inspect"
+              onclick={() => {
+                open = false;
+                quickInspector.open(learner.name);
+              }}
+              {...stylex.attrs(styles.inspectBtn)}
+            >
+              <Icon name="eye" size="xs" />
+            </button>
+          </div>
         {/each}
       </div>
     {/if}

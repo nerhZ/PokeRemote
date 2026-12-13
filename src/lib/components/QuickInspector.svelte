@@ -257,7 +257,7 @@
       {#if detail}
         <div {...stylex.attrs(styles.footer)}>
           <a
-            href={`${resolve("/compare")}?a=${detail.name}`}
+            href={`${resolve("/matchup")}?tab=compare&a=${detail.name}`}
             onclick={onClose}
             {...stylex.attrs(styles.footerBtn)}
           >
@@ -265,7 +265,7 @@
             <span>Compare</span>
           </a>
           <a
-            href={`${resolve("/damage-calc")}?att=${detail.name}`}
+            href={`${resolve("/matchup")}?tab=calc&a=${detail.name}`}
             onclick={onClose}
             {...stylex.attrs(styles.footerBtn)}
           >

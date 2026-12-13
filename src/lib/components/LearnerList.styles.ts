@@ -49,9 +49,16 @@ export const styles = stylex.create({
     columnGap: "0.75rem",
     rowGap: "0.125rem",
   },
+  row: {
+    display: "flex",
+    minWidth: 0,
+    alignItems: "center",
+    gap: "0.15rem",
+  },
   item: {
     display: "flex",
     minWidth: 0,
+    flexGrow: 1,
     alignItems: "center",
     gap: "0.25rem",
     borderRadius: "0.375rem",
@@ -67,6 +74,22 @@ export const styles = stylex.create({
     transitionDuration: motion.durFast,
     ":hover": {
       backgroundColor: tokens.surf5,
+    },
+  },
+  inspectBtn: {
+    display: "inline-flex",
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "center",
+    width: "1.25rem",
+    height: "1.25rem",
+    borderRadius: "0.3rem",
+    borderWidth: 0,
+    color: tokens.tx40,
+    cursor: "pointer",
+    ":hover": {
+      backgroundColor: tokens.surf5,
+      color: tokens.accent,
     },
   },
   sprite: {

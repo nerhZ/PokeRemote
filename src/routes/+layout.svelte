@@ -17,12 +17,15 @@
     type ThemeMode,
   } from "#lib/storage.js";
   import { isActive, gotoRandomPokemon } from "#lib/navigation.js";
+  import { quickInspector } from "#lib/inspector.svelte.js";
   import { dismissAppLoader } from "#lib/loader.js";
   import LoadingBar from "#lib/components/LoadingBar.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
   import SpriteToggle from "#lib/components/SpriteToggle.svelte";
   import Icon, { type IconName } from "#lib/components/Icon.svelte";
   import CommandPalette from "#lib/components/CommandPalette.svelte";
+  import QuickInspector from "#lib/components/QuickInspector.svelte";
+  import ShortcutsDialog from "#lib/components/ShortcutsDialog.svelte";
   import TeamDock from "#lib/components/TeamDock.svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
@@ -38,6 +41,7 @@
   let { children } = $props();
   let mobileOpen = $state(false);
   let paletteOpen = $state(false);
+  let shortcutsOpen = $state(false);
   let railCollapsed = $state(false);
   let theme = $state<ThemeMode>("dark");
   let showTop = $state(false);
@@ -47,16 +51,7 @@
   let topBtn = $state<HTMLButtonElement | null>(null);
 
   type NavHref =
-    | "/"
-    | "/quiz"
-    | "/compare"
-    | "/team-builder"
-    | "/damage-calc"
-    | "/rankings"
-    | "/moves"
-    | "/abilities"
-    | "/items"
-    | "/type-chart";
+    "/" | "/quiz" | "/team-builder" | "/matchup" | "/reference" | "/type-chart";
 
   const navSections: readonly {
     label: string;
@@ -73,17 +68,13 @@
       label: "Workbench",
       items: [
         { href: "/team-builder", label: "Team Builder", icon: "team" },
-        { href: "/damage-calc", label: "Damage Calc", icon: "sword" },
-        { href: "/compare", label: "Compare", icon: "compare" },
-        { href: "/rankings", label: "Stat Rankings", icon: "star" },
+        { href: "/matchup", label: "1v1 Matchup", icon: "compare" },
       ],
     },
     {
       label: "Database",
       items: [
-        { href: "/moves", label: "Move Dex", icon: "move" },
-        { href: "/abilities", label: "Ability Dex", icon: "ability" },
-        { href: "/items", label: "Item Dex", icon: "item" },
+        { href: "/reference", label: "Reference Dex", icon: "book" },
         { href: "/type-chart", label: "Type Chart", icon: "grid" },
       ],
     },
@@ -133,11 +124,34 @@
           gotoRandomPokemon();
         }
       }
+      if (e.key === "?") {
+        e.preventDefault();
+        shortcutsOpen = !shortcutsOpen;
+      }
     }
+    function onShiftInspect(e: MouseEvent) {
+      if (!e.shiftKey || e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey)
+        return;
+      const target = e.target as Element | null;
+      const anchor = target?.closest<HTMLAnchorElement>("a[href]");
+      if (!anchor || anchor.closest('[data-modal="drawer"]')) return;
+      const url = new URL(anchor.href, window.location.origin);
+      if (url.origin !== window.location.origin) return;
+      const prefix = `${resolve("/")}pokemon/`;
+      if (!url.pathname.startsWith(prefix)) return;
+      const slug = decodeURIComponent(url.pathname.slice(prefix.length));
+      if (!slug || slug.includes("/")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      quickInspector.open(slug);
+    }
+
     window.addEventListener("keydown", onKey);
+    window.addEventListener("click", onShiftInspect, true);
     return () => {
       stopThemeSync();
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("click", onShiftInspect, true);
     };
   });
 
@@ -441,7 +455,8 @@
           <p {...stylex.attrs(styles.shortcuts)}>
             <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
             <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> quick jump ·
-            <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random
+            <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random ·
+            <kbd {...stylex.attrs(shared.kbd)}>?</kbd> shortcuts
           </p>
         </div>
       </nav>
@@ -489,6 +504,14 @@
         <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random ·
         <button
           type="button"
+          onclick={() => (shortcutsOpen = true)}
+          {...stylex.attrs(styles.footerAction)}
+        >
+          <kbd {...stylex.attrs(shared.kbd)}>?</kbd> Shortcuts
+        </button>
+        ·
+        <button
+          type="button"
           onclick={() => (paletteOpen = true)}
           {...stylex.attrs(styles.footerAction)}
         >
@@ -500,5 +523,14 @@
   </div>
 
   <TeamDock {railCollapsed} />
-  <CommandPalette bind:open={paletteOpen} onToggleTheme={toggleTheme} />
+  <QuickInspector
+    name={quickInspector.name}
+    onClose={() => quickInspector.close()}
+  />
+  <ShortcutsDialog bind:open={shortcutsOpen} />
+  <CommandPalette
+    bind:open={paletteOpen}
+    onToggleTheme={toggleTheme}
+    onShowShortcuts={() => (shortcutsOpen = true)}
+  />
 </div>

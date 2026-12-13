@@ -130,6 +130,10 @@ export const styles = stylex.create({
     borderLeftStyle: "solid",
     borderLeftColor: tokens.border,
     paddingLeft: "0.625rem",
+    textDecorationLine: "none",
+    ":hover": {
+      opacity: 0.85,
+    },
   },
   weakLabel: {
     fontFamily: tokens.fontMono,

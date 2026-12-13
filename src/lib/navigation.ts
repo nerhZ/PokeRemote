@@ -7,9 +7,11 @@ import { TOTAL_SPECIES } from "#lib/pokemon-types.js";
 const BACK_LABELS: Record<string, string> = {
   "/": "Pokédex",
   "/team-builder": "Team Builder",
+  "/matchup": "1v1 Matchup",
   "/compare": "Compare",
   "/rankings": "Rankings",
   "/damage-calc": "Damage Calc",
+  "/reference": "Reference Dex",
   "/items": "Items",
   "/abilities": "Abilities",
   "/moves": "Moves",
