@@ -16,7 +16,7 @@ export const styles = stylex.create({
     backgroundColor: tokens.surf3,
     paddingInline: "0.5rem",
     paddingBlock: "0.125rem",
-    fontSize: "11px",
+    fontSize: "0.75rem",
   },
   title: {
     display: "block",

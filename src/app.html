@@ -102,6 +102,25 @@
         ::placeholder {
           opacity: 1;
         }
+        summary {
+          cursor: pointer;
+        }
+        :where(button, select, summary, [role="tab"], [role="button"]) {
+          min-block-size: 1.5rem;
+        }
+        @media (pointer: coarse) {
+          :where(button, select, summary, [role="tab"], [role="button"]) {
+            min-block-size: 2.75rem;
+            min-inline-size: 2.75rem;
+          }
+          :where(input:not([type="checkbox"], [type="radio"])) {
+            min-block-size: 2.75rem;
+          }
+          :where([data-hit-expand]) {
+            min-block-size: 0;
+            min-inline-size: 0;
+          }
+        }
         [data-hit-expand],
         [role="tab"] {
           position: relative;
@@ -133,8 +152,12 @@
       /* Keyboard focus ring. !important overrides the outline:none resets in
          component styles, which exist to keep mouse clicks quiet. */
       :focus-visible {
-        outline: 2px solid #e63946 !important;
+        outline: 2px solid light-dark(#b31627, #ff7a85) !important;
         outline-offset: 2px;
+      }
+      dialog[data-modal] :focus-visible,
+      [popover] :focus-visible {
+        outline-color: light-dark(#b31627, #ff7a85) !important;
       }
       @supports not (scrollbar-color: auto) {
         :root {
@@ -164,7 +187,36 @@
         min-height: 100%;
         background-color: light-dark(#f4f1ea, #0e0f12);
         scroll-padding-top: 4.5rem;
-        scroll-padding-bottom: 5.5rem;
+        scroll-padding-bottom: 6.5rem;
+        container-type: scroll-state;
+      }
+      [data-app-header] {
+        transition-property: translate, background-color;
+        transition-duration: 180ms;
+        transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+      }
+      /* Hide the sticky app header while scrolling down; reveal on scroll up or focus. */
+      @container scroll-state((scrolled: bottom) and (scrollable: top)) {
+        [data-app-header]:not(:focus-within) {
+          translate: 0 -100%;
+        }
+      }
+      [data-app-header][data-header-hidden]:not(:focus-within) {
+        translate: 0 -100%;
+      }
+      [data-app-header]:focus-within {
+        translate: 0 0;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        /* Keep the header pinned even when the scroll-state hide rule matches,
+           so section banners sit directly beneath it. */
+        [data-app-header] {
+          transition-duration: 0.01ms;
+          translate: 0 0 !important;
+        }
+        [data-gen-header] {
+          top: 3.5rem !important;
+        }
       }
       h1,
       h2,
@@ -212,6 +264,15 @@
         z-index: 1;
         border-radius: inherit;
       }
+      /* Shared-element transition when a Pokédex card opens its detail hero. */
+      ::view-transition-group(*) {
+        animation-duration: 280ms;
+        animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation-duration: 180ms;
+      }
       [data-hit-expand]::after {
         content: "";
         position: absolute;
@@ -235,7 +296,7 @@
           system-ui,
           -apple-system,
           sans-serif;
-        font-size: 14px;
+        font-size: 15px;
         background-color: light-dark(#f4f1ea, #0e0f12);
         color: light-dark(#16181d, #eceef2);
         margin: 0;

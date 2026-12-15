@@ -6,7 +6,13 @@
     onNavigate,
   } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import { page, navigating } from "$app/state";
   import { onMount } from "svelte";
+  import { modKeyLabel } from "#lib/utils.js";
+  import {
+    clearPokemonTransition,
+    waitForPokemonTransitionReady,
+  } from "#lib/view-transition.js";
   import {
     applyTheme,
     getRailCollapsed,
@@ -27,6 +33,7 @@
   import QuickInspector from "#lib/components/QuickInspector.svelte";
   import ShortcutsDialog from "#lib/components/ShortcutsDialog.svelte";
   import TeamDock from "#lib/components/TeamDock.svelte";
+  import ToastHost from "#lib/components/ToastHost.svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
   import { styles } from "./layout.styles";
@@ -46,9 +53,93 @@
   let theme = $state<ThemeMode>("dark");
   let showTop = $state(false);
   let mobileMenu = $state<HTMLElement | null>(null);
+  let headerEl = $state<HTMLElement | null>(null);
   let topSentinel = $state<HTMLElement | null>(null);
   let mainEl = $state<HTMLElement | null>(null);
   let topBtn = $state<HTMLButtonElement | null>(null);
+  let modKey = $state("Ctrl");
+  let headerSearch = $state("");
+  let headerSearchEl = $state<HTMLInputElement | null>(null);
+  let lastHeaderQ = "";
+  let homeSearchTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const pathname = $derived(page.url.pathname);
+  const isHome = $derived(pathname === resolve("/"));
+  const themeActionLabel = $derived(
+    theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+  );
+
+  function clearHomeSearchTimer() {
+    if (homeSearchTimer) {
+      clearTimeout(homeSearchTimer);
+      homeSearchTimer = null;
+    }
+  }
+
+  $effect(() => {
+    const q = page.url.searchParams.get("q") ?? "";
+    if (q !== lastHeaderQ) {
+      lastHeaderQ = q;
+      headerSearch = q;
+    }
+  });
+
+  // Cancel a pending search navigation only when the route path actually
+  // changes — query-only updates on the Pokédex must not drop a pending search.
+  $effect(() => {
+    if (pathname) clearHomeSearchTimer();
+  });
+
+  function onHeaderSearchInput(value: string) {
+    headerSearch = value;
+    clearHomeSearchTimer();
+    homeSearchTimer = setTimeout(async () => {
+      homeSearchTimer = null;
+      if (window.location.pathname !== resolve("/")) return;
+      // Merge onto an in-flight query navigation (e.g. a filter chip clicked
+      // during the debounce) instead of the stale address bar — but only when
+      // that pending navigation targets the Pokédex route, never a nav away.
+      const pendingSearch =
+        navigating?.to?.url.pathname === resolve("/")
+          ? navigating.to.url.search
+          : null;
+      const params = new URLSearchParams(
+        pendingSearch ?? window.location.search,
+      );
+      const trimmed = value.trim();
+      if (trimmed) params.set("q", trimmed);
+      else params.delete("q");
+      const qs = params.toString();
+      lastHeaderQ = trimmed;
+      if (!trimmed) {
+        // Clearing the search must not let afterNavigate restore the previous
+        // saved `?q=` page state.
+        try {
+          localStorage.removeItem(`pageState:${page.url.pathname}`);
+        } catch {}
+      }
+      const restoreFocus = document.activeElement === headerSearchEl;
+      // A regular replace navigation keeps page.url, previousUrl, and
+      // pageState persistence in sync with the visible query.
+      await goto(`${resolve("/")}${qs ? `?${qs}` : ""}`, {
+        replace: true,
+        reset: false,
+      });
+      if (restoreFocus) headerSearchEl?.focus({ preventScroll: true });
+      window.dispatchEvent(
+        new CustomEvent("pokeremote:global-search", { detail: trimmed }),
+      );
+    }, 180);
+  }
+
+  function focusGlobalSearch() {
+    const inputs = [
+      ...document.querySelectorAll<HTMLInputElement>("[data-global-search]"),
+    ];
+    const visible = inputs.find((el) => el.offsetParent !== null);
+    if (visible) visible.focus();
+    else paletteOpen = true;
+  }
 
   type NavHref =
     "/" | "/quiz" | "/team-builder" | "/matchup" | "/reference" | "/type-chart";
@@ -58,24 +149,24 @@
     items: readonly { href: NavHref; label: string; icon: IconName }[];
   }[] = [
     {
-      label: "Explore",
+      label: "Browse",
       items: [
         { href: "/", label: "Pokédex", icon: "dex" },
         { href: "/quiz", label: "Quiz", icon: "quiz" },
       ],
     },
     {
-      label: "Workbench",
+      label: "Tools",
       items: [
+        { href: "/matchup", label: "Compare & Calc", icon: "compare" },
         { href: "/team-builder", label: "Team Builder", icon: "team" },
-        { href: "/matchup", label: "1v1 Matchup", icon: "compare" },
+        { href: "/type-chart", label: "Type Chart", icon: "grid" },
       ],
     },
     {
-      label: "Database",
+      label: "Reference",
       items: [
-        { href: "/reference", label: "Reference Dex", icon: "book" },
-        { href: "/type-chart", label: "Type Chart", icon: "grid" },
+        { href: "/reference", label: "Moves, Abilities & Items", icon: "book" },
       ],
     },
   ];
@@ -87,10 +178,32 @@
   onMount(() => {
     setTimeout(dismissAppLoader, 300);
 
+    modKey = modKeyLabel();
     railCollapsed = getRailCollapsed();
     theme = getTheme();
     applyTheme();
     const stopThemeSync = subscribeThemeChanges((t) => (theme = t));
+
+    // Fallback for browsers without CSS scroll-state containers: hide the
+    // header while scrolling down and show it again on scroll up.
+    let lastScrollY = window.scrollY;
+    function onScrollFallback() {
+      if (CSS.supports("container-type", "scroll-state")) return;
+      const y = Math.max(
+        0,
+        Math.min(
+          window.scrollY,
+          document.documentElement.scrollHeight - window.innerHeight,
+        ),
+      );
+      if (y === lastScrollY) return;
+      const hide = y > lastScrollY && y > 96;
+      headerEl?.toggleAttribute("data-header-hidden", hide);
+      lastScrollY = y;
+    }
+    if (!CSS.supports("container-type", "scroll-state")) {
+      window.addEventListener("scroll", onScrollFallback, { passive: true });
+    }
 
     function onKey(e: KeyboardEvent) {
       if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
@@ -113,11 +226,7 @@
 
       if (e.key === "/") {
         e.preventDefault();
-        const homeSearch = document.querySelector<HTMLInputElement>(
-          "main [data-global-search]",
-        );
-        if (homeSearch) homeSearch.focus();
-        else paletteOpen = true;
+        focusGlobalSearch();
       }
       if (e.key === "r" || e.key === "R") {
         if (!e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -150,8 +259,10 @@
     window.addEventListener("click", onShiftInspect, true);
     return () => {
       stopThemeSync();
+      if (homeSearchTimer) clearTimeout(homeSearchTimer);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("click", onShiftInspect, true);
+      window.removeEventListener("scroll", onScrollFallback);
     };
   });
 
@@ -174,10 +285,20 @@
     if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     return new Promise<void>((resolve) => {
-      document.startViewTransition(async () => {
+      const transition = document.startViewTransition(async () => {
         resolve();
         await navigation.complete;
+        // When opening a Pokémon card, let the detail hero render first so the
+        // card artwork can morph into it instead of cross-fading to a skeleton.
+        await waitForPokemonTransitionReady();
       });
+      const finishTransition = () => {
+        clearPokemonTransition();
+        window.dispatchEvent(new Event("pokeremote:vt-finished"));
+      };
+      // Aborted navigations reject `finished`; handle both outcomes without
+      // leaking an unhandled rejection.
+      transition.finished.then(finishTransition, finishTransition);
     });
   });
 
@@ -256,10 +377,11 @@
 
   {#snippet themeToggle(showTitle: boolean)}
     <button
+      type="button"
       onclick={toggleTheme}
       {...stylex.attrs(shared.navLink, styles.iconLink, styles.cursorPointer)}
-      aria-label="Toggle theme"
-      title={showTitle ? "Toggle theme" : undefined}
+      aria-label={themeActionLabel}
+      title={showTitle ? themeActionLabel : undefined}
     >
       <Icon name={theme === "dark" ? "sun" : "moon"} size="sm" />
     </button>
@@ -363,7 +485,11 @@
       aria-hidden="true"
       {...stylex.attrs(styles.scrollSentinel)}
     ></div>
-    <header {...stylex.attrs(styles.header)}>
+    <header
+      bind:this={headerEl}
+      data-app-header
+      {...stylex.attrs(styles.header)}
+    >
       <div {...stylex.attrs(styles.topBar)}>
         <div {...stylex.attrs(styles.mobileBrand)}>
           <a href={resolve("/")} {...stylex.attrs(styles.brand)}>
@@ -373,30 +499,38 @@
         </div>
 
         <div {...stylex.attrs(styles.desktopActions)}>
-          <button
-            type="button"
-            onclick={() => (shortcutsOpen = true)}
-            title="View all keyboard shortcuts (?)"
-            {...stylex.attrs(styles.shiftHintBtn)}
-          >
-            <kbd {...stylex.attrs(shared.kbd)}>Shift</kbd>
-            <span>+</span>
-            <kbd {...stylex.attrs(shared.kbd)}>Click</kbd>
-            <span>any Pokémon to quick inspect</span>
-          </button>
-          <button
-            type="button"
-            onclick={() => (paletteOpen = true)}
-            {...stylex.attrs(styles.cmdBtn)}
-            aria-label="Open quick jump palette"
-            title="Search Pokémon, moves, abilities, items & tools (Ctrl+K)"
-          >
-            <Icon name="search" size="xs" />
-            <span {...stylex.attrs(styles.cmdText)}
-              >Quick Jump — Pokémon, moves, abilities, items...</span
+          {#if isHome}
+            <div {...stylex.attrs(styles.globalSearchWrap)}>
+              <span {...stylex.attrs(styles.globalSearchIcon)}>
+                <Icon name="search" size="sm" />
+              </span>
+              <input
+                bind:this={headerSearchEl}
+                data-global-search
+                type="search"
+                value={headerSearch}
+                oninput={(e) => onHeaderSearchInput(e.currentTarget.value)}
+                placeholder="Search Pokémon by name, form, or #..."
+                aria-label="Search Pokémon by name or number"
+                {...stylex.attrs(styles.globalSearchInput)}
+              />
+              <kbd {...stylex.attrs(shared.kbd, styles.globalSearchKbd)}>/</kbd>
+            </div>
+          {:else}
+            <button
+              type="button"
+              onclick={() => (paletteOpen = true)}
+              {...stylex.attrs(styles.cmdBtn)}
+              aria-label="Search Pokémon, moves, abilities, items and tools"
+              title={`Search or jump to anything (${modKey}+K)`}
             >
-            <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd>
-          </button>
+              <Icon name="search" size="sm" />
+              <span {...stylex.attrs(styles.cmdText)}
+                >Search Pokémon, moves, items, or tools…</span
+              >
+              <kbd {...stylex.attrs(shared.kbd)}>{modKey} K</kbd>
+            </button>
+          {/if}
         </div>
 
         <div {...stylex.attrs(styles.mobileIcons)}>
@@ -465,7 +599,8 @@
 
           <p {...stylex.attrs(styles.shortcuts)}>
             <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
-            <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> quick jump ·
+            <kbd {...stylex.attrs(shared.kbd)}>{modKey} K</kbd> search &amp;
+            jump ·
             <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random ·
             <kbd {...stylex.attrs(shared.kbd)}>?</kbd> shortcuts
           </p>
@@ -509,31 +644,25 @@
 
     <footer {...stylex.attrs(styles.footer)}>
       <p>
-        Credit to PokeAPI · Pokémon and Pokémon character names are trademarks
-        of Nintendo · <kbd {...stylex.attrs(shared.kbd)}>/</kbd> search ·
-        <kbd {...stylex.attrs(shared.kbd)}>⌘K</kbd> quick jump ·
-        <kbd {...stylex.attrs(shared.kbd)}>R</kbd> random ·
+        Data from <a
+          href="https://pokeapi.co/"
+          target="_blank"
+          rel="noopener noreferrer">PokeAPI</a
+        >
+        · Pokémon and Pokémon character names are trademarks of Nintendo ·
         <button
           type="button"
           onclick={() => (shortcutsOpen = true)}
           {...stylex.attrs(styles.footerAction)}
         >
-          <kbd {...stylex.attrs(shared.kbd)}>?</kbd> Shortcuts
-        </button>
-        ·
-        <button
-          type="button"
-          onclick={() => (paletteOpen = true)}
-          {...stylex.attrs(styles.footerAction)}
-        >
-          <Icon name="database" size="xs" />
-          Backup / Restore
+          Shortcuts
         </button>
       </p>
     </footer>
   </div>
 
   <TeamDock {railCollapsed} />
+  <ToastHost />
   <QuickInspector
     name={quickInspector.name}
     onClose={() => quickInspector.close()}

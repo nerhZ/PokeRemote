@@ -316,6 +316,12 @@ export function deleteSavedTeam(name: string): SavedTeam[] {
   return teams;
 }
 
+/** Restore a previous list of saved teams (used to undo a delete). */
+export function replaceSavedTeams(teams: SavedTeam[]): SavedTeam[] {
+  write(TEAM_KEY, teams.slice(0, 12));
+  return getSavedTeams();
+}
+
 export type QuizStats = {
   best: number;
   correct: number;

@@ -17,7 +17,7 @@ export const styles = stylex.create({
     borderStyle: "solid",
     padding: "0.75rem",
     textAlign: "left",
-    fontSize: "11px",
+    fontSize: "0.75rem",
     lineHeight: "1.625",
     boxShadow: tokens.shadow3,
     backgroundColor: tokens.card,

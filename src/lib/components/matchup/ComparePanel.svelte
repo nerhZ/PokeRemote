@@ -16,9 +16,9 @@
   import TypeMatchup from "#lib/components/TypeMatchup.svelte";
   import RadarChart from "#lib/components/RadarChart.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
-  import EmptyState from "#lib/components/EmptyState.svelte";
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import StatBar from "#lib/components/StatBar.svelte";
+  import { getRecent } from "#lib/storage.js";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../styles/dynamic.stylex";
@@ -47,6 +47,26 @@
     onSelectA: (name: string) => void;
     onSelectB: (name: string) => void;
   } = $props();
+
+  const EXAMPLE_PAIRS = [
+    ["pikachu", "charizard"],
+    ["garchomp", "dragapult"],
+    ["mewtwo", "lucario"],
+  ] as const;
+
+  let recentPair = getRecent()
+    .slice(0, 2)
+    .map((p) => p.name);
+
+  function surprisePair() {
+    if (allNames.length < 2) return;
+    const first = allNames[Math.floor(Math.random() * allNames.length)].name;
+    let second = first;
+    while (second === first)
+      second = allNames[Math.floor(Math.random() * allNames.length)].name;
+    onSelectA(first);
+    onSelectB(second);
+  }
 
   /** STAB type effectiveness of attacker's types against defender's types. */
   function stabEffectiveness(att: PokemonDetail, def: PokemonDetail) {
@@ -93,10 +113,42 @@
 {/if}
 
 {#if !pokemonA && !pokemonB}
-  <EmptyState
-    title="Pick two Pokémon"
-    subtitle="Search above to start comparing stats, types, and radar profiles."
-  />
+  <div {...stylex.attrs(shared.panel, styles.emptyPrompt)}>
+    <div {...stylex.attrs(styles.emptyArt)} aria-hidden="true">
+      <Pokeball sx={styles.emptyPokeball} />
+    </div>
+    <h2 {...stylex.attrs(styles.emptyTitle)}>Pick two Pokémon</h2>
+    <p {...stylex.attrs(styles.emptyText)}>
+      Search above, or start with a ready-made pair. You can switch to Damage
+      Calc at any time without re-picking them.
+    </p>
+    <div {...stylex.attrs(styles.pairList)} aria-label="Suggested matchups">
+      {#if recentPair.length === 2}
+        <a
+          href={`${resolve("/matchup")}?a=${recentPair[0]}&b=${recentPair[1]}`}
+          {...stylex.attrs(styles.pairChip, styles.pairChipRecent)}
+        >
+          Recent: {formatName(recentPair[0])} vs {formatName(recentPair[1])}
+        </a>
+      {/if}
+      {#each EXAMPLE_PAIRS.filter(([a, b]) => !(recentPair.length === 2 && ((recentPair[0] === a && recentPair[1] === b) || (recentPair[0] === b && recentPair[1] === a)))) as [a, b]}
+        <a
+          href={`${resolve("/matchup")}?a=${a}&b=${b}`}
+          {...stylex.attrs(styles.pairChip)}
+        >
+          {formatName(a)} vs {formatName(b)}
+        </a>
+      {/each}
+      <button
+        type="button"
+        onclick={surprisePair}
+        disabled={allNames.length < 2}
+        {...stylex.attrs(styles.pairChip, styles.pairChipAction)}
+      >
+        Surprise me
+      </button>
+    </div>
+  </div>
 {:else}
   <div {...stylex.attrs(styles.vsGrid)}>
     <div {...stylex.attrs(styles.vsBadge)}>VS</div>

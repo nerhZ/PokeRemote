@@ -18,7 +18,7 @@ export const shared = stylex.create({
     },
   },
   toolHero: {
-    marginBottom: "1.5rem",
+    marginBottom: "1.25rem",
   },
   toolHeroTitle: {
     marginBottom: "0.35rem",
@@ -26,18 +26,18 @@ export const shared = stylex.create({
     letterSpacing: "-0.025em",
     color: tokens.text,
     fontSize: {
-      default: "1.5rem",
-      "@media (min-width: 48rem)": "1.875rem",
+      default: "1.625rem",
+      "@media (min-width: 48rem)": "1.75rem",
     },
     lineHeight: {
-      default: "2rem",
+      default: "2.125rem",
       "@media (min-width: 48rem)": "2.25rem",
     },
   },
   toolHeroText: {
-    color: tokens.muted,
-    fontSize: "0.875rem",
-    lineHeight: "1.35rem",
+    color: tokens.label,
+    fontSize: "0.9375rem",
+    lineHeight: "1.45rem",
   },
   panel: {
     borderRadius: motion.radiusPanel,
@@ -45,11 +45,10 @@ export const shared = stylex.create({
     borderStyle: "solid",
     backgroundColor: tokens.surface,
     borderColor: tokens.border,
-    boxShadow: tokens.shadow1,
     color: tokens.text,
     padding: {
-      default: "1.125rem",
-      "@media (min-width: 48rem)": "1.5rem",
+      default: "1rem",
+      "@media (min-width: 48rem)": "1.375rem",
     },
   },
   navLink: {
@@ -79,10 +78,10 @@ export const shared = stylex.create({
   },
   navLinkActive: {
     backgroundColor: `color-mix(in srgb, ${tokens.accent} 14%, transparent)`,
-    color: tokens.accent,
+    color: tokens.accentText,
     ":hover": {
       backgroundColor: `color-mix(in srgb, ${tokens.accent} 18%, transparent)`,
-      color: tokens.accent,
+      color: tokens.accentText,
     },
   },
   pokeCard: {
@@ -98,7 +97,6 @@ export const shared = stylex.create({
     backgroundColor: tokens.surface,
     borderColor: tokens.border,
     color: tokens.text,
-    boxShadow: tokens.shadow1,
     translate: "0 0",
     ":hover": {
       translate: "0 -2px",
@@ -111,10 +109,11 @@ export const shared = stylex.create({
     right: 0,
     bottom: 0,
     left: 0,
-    height: "0.25rem",
-    opacity: 0.8,
+    height: "0.1875rem",
+    opacity: 0.85,
   },
   uiInput: {
+    minHeight: "2.5rem",
     backgroundColor: tokens.inputBg,
     borderWidth: 1,
     borderStyle: "solid",
@@ -137,9 +136,9 @@ export const shared = stylex.create({
     paddingInline: "0.75rem",
     paddingBlock: "0.5rem",
     textAlign: "left",
-    fontSize: "0.75rem",
-    lineHeight: "calc(1 / 0.75)",
-    color: tokens.tx70,
+    fontSize: "0.8125rem",
+    lineHeight: "calc(1.25 / 0.8125)",
+    color: tokens.tx80,
     outlineStyle: "none",
     ":hover": {
       borderColor: tokens.bd20,

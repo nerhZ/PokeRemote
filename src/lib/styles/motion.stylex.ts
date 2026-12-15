@@ -9,6 +9,6 @@ export const motion = stylex.defineConsts({
   // Sharper industrial hardware geometry
   radiusControl: "0.5rem",
   radiusCard: "0.75rem",
-  radiusPanel: "0.875rem",
+  radiusPanel: "1rem",
   pressScale: 0.98,
 });

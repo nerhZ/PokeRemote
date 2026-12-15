@@ -3,6 +3,80 @@ import { motion } from "../../styles/motion.stylex";
 import { tokens } from "../../styles/tokens.stylex";
 
 export const styles = stylex.create({
+  emptyPrompt: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    textAlign: "center",
+    paddingBlock: "2.5rem",
+  },
+  emptyArt: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "4rem",
+    height: "4rem",
+    borderRadius: "9999px",
+    backgroundColor: tokens.surface2,
+    marginBottom: "0.75rem",
+  },
+  emptyPokeball: {
+    width: "2.25rem",
+    height: "2.25rem",
+  },
+  emptyTitle: {
+    fontSize: "1.25rem",
+    fontWeight: 700,
+    color: tokens.text,
+    marginBottom: "0.35rem",
+  },
+  emptyText: {
+    maxWidth: "34rem",
+    fontSize: "0.9375rem",
+    lineHeight: "1.45rem",
+    color: tokens.label,
+    marginBottom: "1rem",
+  },
+  pairList: {
+    display: "flex",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: "0.5rem",
+  },
+  pairChip: {
+    display: "inline-flex",
+    alignItems: "center",
+    cursor: "pointer",
+    borderRadius: "9999px",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.bd20,
+    backgroundColor: tokens.surface2,
+    paddingInline: "0.85rem",
+    paddingBlock: "0.45rem",
+    fontSize: "0.8125rem",
+    fontWeight: 600,
+    color: tokens.text,
+    textDecorationLine: "none",
+    ":hover": {
+      borderColor: tokens.accent,
+      color: tokens.accentText,
+    },
+  },
+  pairChipRecent: {
+    borderColor: `color-mix(in srgb, ${tokens.accent} 45%, ${tokens.border})`,
+  },
+  pairChipAction: {
+    backgroundColor: tokens.btnBg,
+    borderColor: tokens.btnBg,
+    color: tokens.btnFg,
+    ":hover": {
+      backgroundColor: tokens.btnBg,
+      borderColor: tokens.btnBg,
+      color: tokens.btnFg,
+      opacity: 0.9,
+    },
+  },
   h2hGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(1, minmax(0, 1fr))",
@@ -76,19 +150,19 @@ export const styles = stylex.create({
     color: tokens.text,
     textDecorationLine: "none",
     ":hover": {
-      color: tokens.accent,
+      color: tokens.accentText,
       textDecorationLine: "underline",
     },
   },
   abilityDesc: {
     marginTop: "0.15rem",
-    fontSize: "11px",
+    fontSize: "0.75rem",
     color: tokens.muted,
     lineHeight: 1.5,
   },
   hiddenTag: {
     marginLeft: "0.35rem",
-    fontSize: "9px",
+    fontSize: "0.6875rem",
     fontWeight: 700,
     textTransform: "uppercase",
     color: tokens.tx40,
@@ -266,7 +340,7 @@ export const styles = stylex.create({
   diffLabel: {
     width: "3rem",
     textAlign: "right",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 700,
     color: tokens.tx45,
   },
@@ -299,7 +373,7 @@ export const styles = stylex.create({
   diffDelta: {
     width: "2.5rem",
     textAlign: "right",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 700,
   },
   diffPos: {

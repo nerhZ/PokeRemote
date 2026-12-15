@@ -77,9 +77,9 @@ export const styles = stylex.create({
   },
   tabActive: {
     backgroundColor: tokens.surface2,
-    color: tokens.accent,
+    color: tokens.accentText,
     ":hover": {
-      color: tokens.accent,
+      color: tokens.accentText,
     },
   },
 });

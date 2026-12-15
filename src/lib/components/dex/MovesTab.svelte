@@ -11,7 +11,6 @@
   } from "#lib/api.js";
   import {
     ALL_TYPES,
-    TYPE_COLORS,
     formatName,
     spriteUrl,
     type MoveDetail,
@@ -19,9 +18,7 @@
   import TypeBadge from "#lib/components/TypeBadge.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
   import SearchInput from "#lib/components/SearchInput.svelte";
-  import FilterChip from "#lib/components/FilterChip.svelte";
   import Skeleton from "#lib/components/Skeleton.svelte";
-  import InfiniteScroll from "#lib/components/InfiniteScroll.svelte";
   import LearnerList from "#lib/components/LearnerList.svelte";
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
@@ -38,6 +35,7 @@
   let total = $state(0);
   let offset = $state(0);
   const PAGE = 300;
+  const VISIBLE_STEP = 50;
 
   let search = $state("");
   let searchResults = $state<MoveDetail[]>([]);
@@ -47,6 +45,7 @@
   let classFilter = $state("");
   let sortBy = $state<"name" | "power" | "accuracy" | "pp">("name");
   let stalled = $state(false);
+  let visibleCount = $state(VISIBLE_STEP);
 
   let comboOpen = $state(false);
   let comboMoves = $state<string[]>([]);
@@ -66,6 +65,12 @@
       lastQ = q;
       if (q) search = q;
     }
+  });
+
+  // Reset pagination whenever the search/filter/sort input changes.
+  $effect(() => {
+    const key = `${search}\u0000${typeFilter}\u0000${classFilter}\u0000${sortBy}`;
+    if (key) visibleCount = VISIBLE_STEP;
   });
 
   async function loadMore() {
@@ -89,6 +94,30 @@
       loadingMore = false;
       loading = false;
     }
+  }
+
+  async function showMore() {
+    if (loadingMore) return;
+    const next = visibleCount + VISIBLE_STEP;
+    const q = search.trim();
+    // Keep loading slices until the current type/class filter can actually
+    // fill the next page (or the whole move catalog has been scanned).
+    let guard = 0;
+    while (
+      !q &&
+      offset < total &&
+      !stalled &&
+      filtered.length < next &&
+      guard < 10
+    ) {
+      guard++;
+      const before = offset;
+      await loadMore();
+      if (offset === before) break;
+    }
+    visibleCount = q
+      ? next
+      : Math.min(next, Math.max(filtered.length, visibleCount));
   }
 
   onMount(async () => {
@@ -209,6 +238,8 @@
     return list;
   });
 
+  let visibleMoves = $derived(filtered.slice(0, visibleCount));
+
   let possibleTypes = $derived.by(() => {
     const avail = new Set<string>();
     for (const m of basePool) {
@@ -226,81 +257,188 @@
     }
     return avail;
   });
+
+  let hasActiveFilters = $derived(
+    Boolean(search.trim() || typeFilter || classFilter),
+  );
+
+  let allLoaded = $derived(offset >= total || stalled);
+
+  let countLabel = $derived.by(() => {
+    if (!total) return "";
+    if (search.trim()) return `${filtered.length} of ${total} moves`;
+    if (typeFilter || classFilter) {
+      if (allLoaded) return `${filtered.length} of ${total} moves`;
+      return `${filtered.length} matches in first ${moves.length} loaded`;
+    }
+    return `${total} moves`;
+  });
+
+  let canShowMore = $derived(
+    visibleCount < filtered.length || (!search.trim() && !allLoaded),
+  );
+
+  function classStyle(damageClass: string) {
+    if (damageClass === "physical") return styles.classPhysical;
+    if (damageClass === "special") return styles.classSpecial;
+    return styles.classStatus;
+  }
+
+  function classIcon(damageClass: string) {
+    if (damageClass === "physical") return "physical" as const;
+    if (damageClass === "special") return "special" as const;
+    return "status" as const;
+  }
 </script>
 
-<div {...stylex.attrs(styles.filterSection)}>
-  <div {...stylex.attrs(styles.searchRow)}>
-    <SearchInput
-      bind:value={search}
-      placeholder="Search all moves..."
-      sx={styles.searchInput}
+{#snippet classBadge(m: MoveDetail)}
+  <span {...stylex.attrs(styles.classBadge, classStyle(m.damage_class))}>
+    <Icon name={classIcon(m.damage_class)} size="xs" />
+    <span>{m.damage_class}</span>
+  </span>
+{/snippet}
+
+{#snippet comboButton(m: MoveDetail)}
+  {@const inCombo = comboMoves.includes(m.name)}
+  <button
+    type="button"
+    onclick={() => toggleComboMove(m.name)}
+    disabled={!inCombo && comboMoves.length >= 4}
+    aria-pressed={inCombo}
+    {...stylex.attrs(styles.cardComboBtn, inCombo && styles.cardComboBtnActive)}
+  >
+    {inCombo ? "✓ Combo" : "+ Combo"}
+  </button>
+{/snippet}
+
+{#snippet moveActions(m: MoveDetail)}
+  {#if m.learned_by_count != null && m.learned_by_count > 0}
+    <LearnerList
+      name={m.name}
+      count={m.learned_by_count}
+      label={(n) => `Learned by ${n}`}
+      fetchNames={getMoveLearners}
     />
-    <div {...stylex.attrs(styles.chipRow)}>
-      <FilterChip
-        label="All types"
-        active={typeFilter === ""}
-        onclick={() => (typeFilter = "")}
+  {/if}
+  {@render comboButton(m)}
+{/snippet}
+
+<div {...stylex.attrs(styles.filterSection)}>
+  <div {...stylex.attrs(styles.filterBar)}>
+    <div {...stylex.attrs(styles.searchWrap)}>
+      <SearchInput
+        bind:value={search}
+        placeholder="Search all moves..."
+        sx={styles.searchInput}
       />
-      {#each ALL_TYPES as t}
-        <FilterChip
-          label={t}
-          active={typeFilter === t}
-          variant="color"
-          color={TYPE_COLORS[t]}
-          disabled={!loading &&
-            !searchLoading &&
-            typeFilter !== t &&
-            !possibleTypes.has(t)}
-          onclick={() => (typeFilter = typeFilter === t ? "" : t)}
-        />
-      {/each}
     </div>
+    <div {...stylex.attrs(styles.filterControls)}>
+      <select
+        data-branded
+        bind:value={typeFilter}
+        aria-label="Filter moves by type"
+        {...stylex.attrs(styles.selectControl)}
+      >
+        <option value="">All types</option>
+        {#each ALL_TYPES as t}
+          <option
+            value={t}
+            disabled={!loading &&
+              !searchLoading &&
+              typeFilter !== t &&
+              !possibleTypes.has(t)}
+          >
+            {formatName(t)}
+          </option>
+        {/each}
+      </select>
+      <select
+        data-branded
+        bind:value={classFilter}
+        aria-label="Filter moves by damage class"
+        {...stylex.attrs(styles.selectControl)}
+      >
+        <option value="">All classes</option>
+        {#each DAMAGE_CLASSES as c}
+          <option
+            value={c}
+            disabled={!loading &&
+              !searchLoading &&
+              classFilter !== c &&
+              !possibleClasses.has(c)}
+          >
+            {formatName(c)}
+          </option>
+        {/each}
+      </select>
+      <select
+        data-branded
+        bind:value={sortBy}
+        aria-label="Sort moves"
+        {...stylex.attrs(styles.selectControl)}
+      >
+        <option value="name">Sort: Name A-Z</option>
+        <option value="power">Sort: Power ↓</option>
+        <option value="accuracy">Sort: Accuracy ↓</option>
+        <option value="pp">Sort: PP ↓</option>
+      </select>
+    </div>
+    {#if countLabel}
+      <span aria-live="polite" {...stylex.attrs(styles.countMeta)}>
+        {countLabel}
+      </span>
+    {/if}
   </div>
-  <div {...stylex.attrs(styles.controlsRow)}>
-    <div {...stylex.attrs(styles.chipRow)}>
-      {#each DAMAGE_CLASSES as c}
-        <FilterChip
-          label={c}
-          active={classFilter === c}
-          disabled={!loading &&
-            !searchLoading &&
-            classFilter !== c &&
-            !possibleClasses.has(c)}
-          onclick={() => (classFilter = classFilter === c ? "" : c)}
-        />
-      {/each}
-      {#if total}
-        <span {...stylex.attrs(styles.countMeta)}>
-          {moves.length} / {total} loaded
-        </span>
-      {/if}
-      <FilterChip
-        label={comboMoves.length
-          ? `Move Combo (${comboMoves.length})`
-          : "Move Combo"}
-        active={comboOpen || comboMoves.length > 0}
-        onclick={() => (comboOpen = !comboOpen)}
-      />
+
+  <div {...stylex.attrs(styles.comboCallout)}>
+    <div {...stylex.attrs(styles.comboCalloutCopy)}>
+      <span {...stylex.attrs(styles.comboCalloutTitle)}>Move Combo</span>
+      <span {...stylex.attrs(styles.comboCalloutDesc)}>
+        Which Pokémon learn all of these? Pick up to 4 moves to find shared
+        learners.
+      </span>
     </div>
-    <select
-      data-branded
-      bind:value={sortBy}
-      aria-label="Sort moves"
-      {...stylex.attrs(styles.sortSelect)}
-    >
-      <option value="name">Sort: Name A-Z</option>
-      <option value="power">Sort: Power ↓</option>
-      <option value="accuracy">Sort: Accuracy ↓</option>
-      <option value="pp">Sort: PP ↓</option>
-    </select>
+    <div {...stylex.attrs(styles.comboCalloutActions)}>
+      {#if comboMoves.length > 0}
+        <button
+          type="button"
+          onclick={() => (comboMoves = [])}
+          {...stylex.attrs(styles.comboClearBtn)}
+        >
+          Clear
+        </button>
+      {/if}
+      <button
+        type="button"
+        onclick={() => (comboOpen = !comboOpen)}
+        aria-expanded={comboOpen}
+        aria-controls="move-combo-panel"
+        {...stylex.attrs(
+          styles.comboToggleBtn,
+          comboOpen && styles.comboToggleBtnActive,
+        )}
+      >
+        {comboOpen
+          ? "Hide finder"
+          : comboMoves.length
+            ? `Open finder (${comboMoves.length})`
+            : "Open finder"}
+      </button>
+    </div>
   </div>
 
   {#if comboOpen}
-    <div {...stylex.attrs(shared.panel, styles.comboPanel)}>
+    <div
+      id="move-combo-panel"
+      {...stylex.attrs(shared.panel, styles.comboPanel)}
+    >
       <div {...stylex.attrs(styles.comboHead)}>
-        <span {...stylex.attrs(styles.comboTitle)}>
-          Move Combo Finder — Learns all selected moves ({comboMoves.length}/4)
-        </span>
+        <div {...stylex.attrs(styles.comboHeadCopy)}>
+          <span {...stylex.attrs(styles.comboTitle)}>Move Combo Finder</span>
+          <span {...stylex.attrs(styles.comboSubtitle)}>
+            Learns all selected moves ({comboMoves.length}/4)
+          </span>
+        </div>
         <div {...stylex.attrs(styles.comboHeadActions)}>
           {#if comboMoves.length > 0}
             <button
@@ -361,7 +499,7 @@
 
       {#if comboMoves.length === 0}
         <p {...stylex.attrs(styles.comboHint)}>
-          Pick 2–4 moves above or click "+ Combo" on any move card below.
+          Pick 2–4 moves above or use "+ Combo" on any move row below.
         </p>
       {:else if comboLoading}
         <div {...stylex.attrs(styles.comboLoading)}>
@@ -426,80 +564,130 @@
 {:else if filtered.length === 0}
   <EmptyState title="No moves match" subtitle="Try different filters." />
 {:else}
-  <div {...stylex.attrs(styles.grid)}>
-    {#each filtered as m, i (m.name)}
-      {@const inCombo = comboMoves.includes(m.name)}
-      <div
-        data-defer={i >= 18 ? "compact" : undefined}
-        {...stylex.attrs(shared.panel, styles.card)}
-      >
-        <div {...stylex.attrs(styles.cardHead)}>
+  <div role="table" aria-label="Moves" {...stylex.attrs(styles.tableFrame)}>
+    <div role="rowgroup">
+      <div role="row" {...stylex.attrs(styles.headRow)}>
+        <div role="columnheader" {...stylex.attrs(styles.headCell)}>Move</div>
+        <div role="columnheader" {...stylex.attrs(styles.headCell)}>Type</div>
+        <div role="columnheader" {...stylex.attrs(styles.headCell)}>Class</div>
+        <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>
+          Power
+        </div>
+        <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>
+          Accuracy
+        </div>
+        <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>PP</div>
+        <div role="columnheader" {...stylex.attrs(styles.headCell)}>Effect</div>
+        <div role="columnheader" {...stylex.attrs(styles.headCell)}>
+          Actions
+        </div>
+      </div>
+    </div>
+    <div role="rowgroup">
+      {#each visibleMoves as m, i (m.name)}
+        <div
+          role="row"
+          data-defer={i >= 15 ? "row" : undefined}
+          {...stylex.attrs(styles.row)}
+        >
+          <div role="cell" {...stylex.attrs(styles.moveCell)}>
+            <span {...stylex.attrs(styles.moveName)}>{formatName(m.name)}</span>
+          </div>
+          <div role="cell" {...stylex.attrs(styles.typeCell)}>
+            <TypeBadge type={m.type} size="xs" focusable={false} />
+          </div>
+          <div role="cell" {...stylex.attrs(styles.cell)}>
+            {@render classBadge(m)}
+          </div>
+          <div role="cell" {...stylex.attrs(styles.numCell)}>
+            {m.power ?? "—"}
+          </div>
+          <div role="cell" {...stylex.attrs(styles.numCell)}>
+            {m.accuracy != null ? `${m.accuracy}%` : "—"}
+          </div>
+          <div role="cell" {...stylex.attrs(styles.numCell)}>
+            {m.pp ?? "—"}
+          </div>
+          <div role="cell" {...stylex.attrs(styles.effectCell)}>
+            {#if m.effect}
+              <p {...stylex.attrs(styles.effect)}>{m.effect}</p>
+            {:else}
+              <span {...stylex.attrs(styles.effectMissing)}>—</span>
+            {/if}
+          </div>
+          <div role="cell" {...stylex.attrs(styles.actionsCell)}>
+            {@render moveActions(m)}
+          </div>
+        </div>
+      {/each}
+    </div>
+  </div>
+
+  <div {...stylex.attrs(styles.mobileList)}>
+    {#each visibleMoves as m (m.name)}
+      <div {...stylex.attrs(styles.mobileCard)}>
+        <div {...stylex.attrs(styles.mobileHead)}>
           <TypeBadge type={m.type} size="xs" focusable={false} />
-          <span {...stylex.attrs(styles.name)}>{formatName(m.name)}</span>
-          <span
-            {...stylex.attrs(
-              styles.classBadge,
-              m.damage_class === "physical"
-                ? styles.classPhysical
-                : m.damage_class === "special"
-                  ? styles.classSpecial
-                  : styles.classStatus,
-            )}
-          >
-            <Icon
-              name={m.damage_class === "physical"
-                ? "physical"
-                : m.damage_class === "special"
-                  ? "special"
-                  : "status"}
-              size="xs"
-            />
-            <span>{m.damage_class}</span>
+          <span {...stylex.attrs(styles.mobileName)}>{formatName(m.name)}</span>
+          <span {...stylex.attrs(styles.mobileClass)}>
+            {@render classBadge(m)}
           </span>
         </div>
-        <div {...stylex.attrs(styles.stats)}>
-          Pow {m.power ?? "—"} / Acc {m.accuracy ?? "—"} / PP {m.pp ?? "—"}
+        <div {...stylex.attrs(styles.mobileStats)}>
+          <span>
+            <span {...stylex.attrs(styles.statLabel)}>Pow</span>
+            <span {...stylex.attrs(styles.statValue)}>{m.power ?? "—"}</span>
+          </span>
+          <span>
+            <span {...stylex.attrs(styles.statLabel)}>Acc</span>
+            <span {...stylex.attrs(styles.statValue)}>
+              {m.accuracy != null ? `${m.accuracy}%` : "—"}
+            </span>
+          </span>
+          <span>
+            <span {...stylex.attrs(styles.statLabel)}>PP</span>
+            <span {...stylex.attrs(styles.statValue)}>{m.pp ?? "—"}</span>
+          </span>
         </div>
-        {#if m.effect}<p {...stylex.attrs(styles.effect)}>
-            {m.effect}
-          </p>{/if}
-        <div {...stylex.attrs(styles.cardFooter)}>
-          {#if m.learned_by_count != null && m.learned_by_count > 0}
-            <LearnerList
-              name={m.name}
-              count={m.learned_by_count}
-              label={(n) => `Learned by ${n}`}
-              fetchNames={getMoveLearners}
-            />
-          {/if}
-          <button
-            type="button"
-            onclick={() => toggleComboMove(m.name)}
-            disabled={!inCombo && comboMoves.length >= 4}
-            aria-pressed={inCombo}
-            {...stylex.attrs(
-              styles.cardComboBtn,
-              inCombo && styles.cardComboBtnActive,
-            )}
-          >
-            {inCombo ? "✓ Combo" : "+ Combo"}
-          </button>
+        {#if m.effect}
+          <p {...stylex.attrs(styles.mobileEffect)}>{m.effect}</p>
+        {/if}
+        <div {...stylex.attrs(styles.mobileActions)}>
+          {@render moveActions(m)}
         </div>
       </div>
     {/each}
-    {#if !search.trim() && loadingMore}
-      <Skeleton rows={6} tiles sx={styles.skeletonTile} />
-    {/if}
   </div>
-  {#if !search.trim()}
-    {#if stalled}
-      <div {...stylex.attrs(styles.retryWrap)}>
-        <button onclick={loadMore} {...stylex.attrs(styles.retryButton)}
-          >Couldn't load more moves — retry</button
-        >
-      </div>
-    {:else}
-      <InfiniteScroll {loadMore} hasMore={offset < total} />
+
+  <div {...stylex.attrs(styles.pagination)}>
+    {#if !search.trim() && stalled}
+      <button
+        type="button"
+        onclick={loadMore}
+        {...stylex.attrs(styles.retryButton)}
+        >Couldn't load more moves — retry</button
+      >
+    {:else if canShowMore}
+      <button
+        type="button"
+        onclick={showMore}
+        disabled={loadingMore}
+        {...stylex.attrs(styles.showMoreBtn)}
+      >
+        {loadingMore ? "Loading…" : "Show 50 more"}
+      </button>
     {/if}
-  {/if}
+    <span {...stylex.attrs(styles.paginationMeta)}>
+      {#if hasActiveFilters}
+        {#if search.trim() || allLoaded}
+          Showing {Math.min(visibleCount, filtered.length)} of {filtered.length}
+        {:else}
+          Showing {Math.min(visibleCount, filtered.length)} matches · {moves.length}
+          of {total} moves loaded
+        {/if}
+      {:else}
+        Showing {Math.min(visibleCount, filtered.length)} of {total}
+      {/if}
+    </span>
+  </div>
 {/if}

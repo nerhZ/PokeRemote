@@ -1,3 +1,29 @@
+<script module lang="ts">
+  /** Query parameters owned by the damage calculator (excluded from a/b). */
+  export const CALC_PARAM_KEYS = [
+    "move",
+    "al",
+    "dl",
+    "n",
+    "dn",
+    "ai",
+    "di",
+    "ae",
+    "de",
+    "it",
+    "dt",
+    "w",
+    "ter",
+    "c",
+    "brn",
+    "ref",
+    "ls",
+    "asg",
+    "dsg",
+    "r",
+  ];
+</script>
+
 <script lang="ts">
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
@@ -161,29 +187,6 @@
     { label: "Eviolite", mult: 1.5 },
   ];
 
-  const CALC_PARAM_KEYS = [
-    "move",
-    "al",
-    "dl",
-    "n",
-    "dn",
-    "ai",
-    "di",
-    "ae",
-    "de",
-    "it",
-    "dt",
-    "w",
-    "ter",
-    "c",
-    "brn",
-    "ref",
-    "ls",
-    "asg",
-    "dsg",
-    "r",
-  ];
-
   function serializeCalcParams(sp: Pick<URLSearchParams, "get">): string {
     return CALC_PARAM_KEYS.map((k) => `${k}=${sp.get(k) ?? ""}`).join("&");
   }
@@ -308,7 +311,12 @@
     sync.pushMerged(params, CALC_PARAM_KEYS);
   }
 
-  export function swapSides() {
+  /**
+   * Swap attacker/defender-specific inputs and return the new calc query
+   * params. The parent combines them with the swapped `a`/`b` values in one
+   * URL update so the two navigations cannot race or resurrect stale params.
+   */
+  export function swapSides(): URLSearchParams {
     const prevAttLevel = attLevel;
     const prevDefLevel = defLevel;
     const prevAttNature = attNature;
@@ -336,7 +344,9 @@
     pendingMoveName = null;
     moveList = null;
     loadedAttName = "";
-    syncUrl();
+    const params = buildCalcParams();
+    lastCalcQuery = serializeCalcParams(params);
+    return params;
   }
 
   export function resetCalc() {
@@ -701,6 +711,28 @@
 
   let damageResult = $derived(selectedMove ? computeMove(selectedMove) : null);
 
+  let attAdvancedCount = $derived(
+    (evTotal(attEvs) > 0 ? 1 : 0) +
+      (attIv !== 31 ? 1 : 0) +
+      (attStage !== 0 ? 1 : 0),
+  );
+  let defAdvancedCount = $derived(
+    (evTotal(defEvs) > 0 ? 1 : 0) +
+      (defIv !== 31 ? 1 : 0) +
+      (defStage !== 0 ? 1 : 0),
+  );
+  let activeConditionCount = $derived(
+    (weather ? 1 : 0) +
+      (terrain ? 1 : 0) +
+      (attStage !== 0 ? 1 : 0) +
+      (defStage !== 0 ? 1 : 0) +
+      (burned ? 1 : 0) +
+      (reflect ? 1 : 0) +
+      (lightScreen ? 1 : 0) +
+      (crit ? 1 : 0) +
+      (roll !== "random" ? 1 : 0),
+  );
+
   let filteredMoveList = $derived.by(() => {
     const q = moveFilter.trim().toLowerCase();
     return q
@@ -839,559 +871,606 @@
   </a>
 {/snippet}
 
-<div {...stylex.attrs(styles.attackerDefenderGrid)}>
-  <div {...stylex.attrs(shared.panel)}>
-    <h2 {...stylex.attrs(styles.panelTitle)}>Attacker</h2>
-    <PokemonSearch
-      bind:value={searchAtt}
-      options={allNames}
-      onselect={onSelectAttacker}
-    />
-    {@render savedTeamSelect("att", "Load attacker from saved team")}
-    {#if loadingAtt}<div {...stylex.attrs(styles.loadingWrap)}>
-        <Pokeball spinning sx={styles.pokeballSm} />
-      </div>{/if}
-    {#if attError}<p {...stylex.attrs(styles.errorText)} role="alert">
-        {attError}
-      </p>{/if}
-    {#if attacker}
-      {@render selectedCard(attacker)}
-      {#if moveList}
-        <div {...stylex.attrs(styles.levelRow)}>
-          <span {...stylex.attrs(styles.levelLabel)}>Level</span>
-          <input
-            type="number"
-            bind:value={attLevel}
-            onchange={syncUrl}
-            min={1}
-            max={100}
-            aria-label="Attacker level"
-            {...stylex.attrs(styles.levelInput)}
-          />
+<div {...stylex.attrs(styles.calcFlow)}>
+  <div {...stylex.attrs(styles.resultArea)}>
+    {#if !attacker || !defender}
+      <EmptyState
+        title="Set up a calculation"
+        subtitle="Choose attacker, a damaging move, and a defender to see damage ranges."
+      />
+    {:else if !selectedMove}
+      {#if moveList === null && !movesError}
+        <div {...stylex.attrs(shared.panel, styles.loadingPanel)}>
+          <Pokeball spinning sx={styles.pokeballMd} />
         </div>
-        <div {...stylex.attrs(styles.natureItemGrid)}>
-          <select
-            data-branded
-            value={attNature}
-            onchange={(e) => {
-              attNature = e.currentTarget.value;
-              syncUrl();
-            }}
-            aria-label="Attacker nature"
-            {...stylex.attrs(shared.nativeSelect)}
+      {:else if movesError}
+        <div {...stylex.attrs(shared.panel, styles.errorPanel)}>
+          <p {...stylex.attrs(styles.errorMessage)}>
+            Couldn't load {formatName(attacker.name)}'s moves — check your
+            connection.
+          </p>
+          <button
+            onclick={() => attacker && loadAttackerMoves(attacker)}
+            {...stylex.attrs(styles.retryButton)}>Try again</button
           >
-            <option value="">Neutral nature</option>
-            {#each NATURE_OPTIONS as opt}
-              <option value={opt.value}
-                >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
-              >
-            {/each}
-          </select>
-          <select
-            data-branded
-            value={attItem}
-            onchange={(e) => {
-              attItem = e.currentTarget.value;
-              syncUrl();
-            }}
-            aria-label="Attacker held item"
-            {...stylex.attrs(shared.nativeSelect)}
-          >
-            <option value="">No item</option>
-            {#each ATTACK_ITEMS as item}
-              <option value={item.label}>{item.label}</option>
-            {/each}
-          </select>
         </div>
-        <div {...stylex.attrs(styles.evWrap)}>
-          <EVInput
-            evs={attEvs}
-            oninput={setAttEv}
-            onpreset={(evs) => {
-              attEvs = evs;
-              syncUrl();
-            }}
-            iv={attIv}
-            onIvInput={(v) => (attIv = v)}
-            onIvChange={syncUrl}
-          />
+      {:else if bestMoves.length > 0}
+        <div {...stylex.attrs(shared.panel)}>
+          <p {...stylex.attrs(styles.prompt)}>
+            Pick a damaging move to see the damage calculation — or click a
+            suggestion below.
+          </p>
+          {@render bestMovesList("")}
         </div>
-        <div {...stylex.attrs(styles.stageRow)}>
-          <span {...stylex.attrs(styles.levelLabel)}>Offense Stage</span>
-          <select
-            data-branded
-            bind:value={attStage}
-            onchange={syncUrl}
-            aria-label="Attacker stat stage"
-            {...stylex.attrs(styles.stageSelect)}
-          >
-            {#each STAGE_OPTIONS as st}
-              <option value={st}>{st > 0 ? `+${st}` : st}</option>
-            {/each}
-          </select>
-        </div>
-        {@const attNatureMods = attNature ? NATURE_STAT_MODS[attNature] : null}
-        {@const attAtkVal = statValue(baseStat(attacker, "attack"), attLevel, {
-          iv: attIv,
-          ev: attEvs.atk,
-          nature: attNatureMods,
-          statKey: "attack",
-        })}
-        {@const attSpaVal = statValue(
-          baseStat(attacker, "special-attack"),
-          attLevel,
-          {
-            iv: attIv,
-            ev: attEvs.spa,
-            nature: attNatureMods,
-            statKey: "special-attack",
-          },
-        )}
-        <div {...stylex.attrs(styles.statGrid, styles.evWrap)}>
-          <div {...stylex.attrs(styles.statTile)}>
-            <div {...stylex.attrs(styles.statLabel)}>Attack</div>
-            <div {...stylex.attrs(styles.statValue)}>{attAtkVal}</div>
-          </div>
-          <div {...stylex.attrs(styles.statTile)}>
-            <div {...stylex.attrs(styles.statLabel)}>Sp. Atk</div>
-            <div {...stylex.attrs(styles.statValue)}>{attSpaVal}</div>
-          </div>
-          <div {...stylex.attrs(styles.statTile)}>
-            <div {...stylex.attrs(styles.statLabel)}>Speed</div>
-            <div {...stylex.attrs(styles.statValue)}>{attSpeed}</div>
-          </div>
-        </div>
-        <div {...stylex.attrs(styles.moveFilterWrap)}>
-          <input
-            type="search"
-            bind:value={moveFilter}
-            placeholder={`Filter ${allMoves.length} moves (level, TM, tutor, egg)...`}
-            aria-label="Filter attacker's moves"
-            {...stylex.attrs(styles.moveFilter)}
-          />
-        </div>
-        <div {...stylex.attrs(styles.moveGrid, styles.moveGridScroll)}>
-          {#each filteredMoveList as m}
-            <MoveTooltip move={m}>
-              {#snippet children()}
-                <button
-                  onclick={() => pickMove(m)}
-                  {...stylex.attrs(
-                    styles.moveButton,
-                    selectedMove?.name === m.name
-                      ? styles.moveButtonSelected
-                      : styles.moveButtonIdle,
-                  )}
-                >
-                  <TypeBadge
-                    type={m.type}
-                    size="xs"
-                    tooltip={false}
-                    link={false}
-                  />
-                  <span {...stylex.attrs(styles.moveName)}
-                    >{formatName(m.name)}</span
-                  >
-                  <span {...stylex.attrs(styles.movePower)}
-                    >{m.power ?? "—"}</span
-                  >
-                </button>
-              {/snippet}
-            </MoveTooltip>
-          {/each}
+      {:else}
+        <div {...stylex.attrs(shared.panel, styles.noMovesPanel)}>
+          No damaging moves available for {formatName(attacker.name)} against{" "}
+          {formatName(defender.name)}.
         </div>
       {/if}
-    {/if}
-  </div>
+    {:else if damageResult?.noDamage}
+      <div {...stylex.attrs(shared.panel, styles.noDamagePanel)}>
+        {damageResult.label}
+      </div>
+    {:else if damageResult && !damageResult.noDamage}
+      <div {...stylex.attrs(shared.panel)}>
+        <div {...stylex.attrs(styles.resultHeader)}>
+          <h2 {...stylex.attrs(styles.resultTitle)}>Result</h2>
+          <span {...stylex.attrs(styles.resultKoBadge)}>{damageResult.ko}</span>
+        </div>
+        {#if damageResult.conditions.length > 0}
+          <p {...stylex.attrs(styles.resultConditionsNote)}>
+            Includes: {damageResult.conditions.join(" · ")}
+          </p>
+        {/if}
 
-  <div {...stylex.attrs(shared.panel)}>
-    <h2 {...stylex.attrs(styles.panelTitle)}>Defender</h2>
-    <PokemonSearch
-      bind:value={searchDef}
-      options={allNames}
-      onselect={onSelectDefender}
-    />
-    {@render savedTeamSelect("def", "Load defender from saved team")}
-    {#if loadingDef}<div {...stylex.attrs(styles.loadingWrap)}>
-        <Pokeball spinning sx={styles.pokeballSm} />
-      </div>{/if}
-    {#if defError}<p {...stylex.attrs(styles.errorText)} role="alert">
-        {defError}
-      </p>{/if}
-    {#if defender}
-      {@render selectedCard(defender)}
-      <div {...stylex.attrs(styles.levelRowDef)}>
-        <span {...stylex.attrs(styles.levelLabel)}>Level</span>
-        <input
-          type="number"
-          bind:value={defLevel}
-          onchange={syncUrl}
-          min={1}
-          max={100}
-          aria-label="Defender level"
-          {...stylex.attrs(styles.levelInput)}
-        />
-      </div>
-      <select
-        data-branded
-        value={defItem}
-        onchange={(e) => {
-          defItem = e.currentTarget.value;
-          syncUrl();
-        }}
-        aria-label="Defender held item"
-        {...stylex.attrs(shared.nativeSelect, styles.dropdownWide)}
-      >
-        <option value="">No item</option>
-        {#each DEFENSE_ITEMS as item}
-          <option value={item.label}>{item.label}</option>
-        {/each}
-      </select>
-      <select
-        data-branded
-        value={defNature}
-        onchange={(e) => {
-          defNature = e.currentTarget.value;
-          syncUrl();
-        }}
-        aria-label="Defender nature"
-        {...stylex.attrs(shared.nativeSelect, styles.dropdownMax)}
-      >
-        <option value="">Neutral nature (defender)</option>
-        {#each NATURE_OPTIONS as opt}
-          <option value={opt.value}
-            >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
-          >
-        {/each}
-      </select>
-      <div {...stylex.attrs(styles.stageRow)}>
-        <span {...stylex.attrs(styles.levelLabel)}>Defense Stage</span>
-        <select
-          data-branded
-          bind:value={defStage}
-          onchange={syncUrl}
-          aria-label="Defender stat stage"
-          {...stylex.attrs(styles.stageSelect)}
-        >
-          {#each STAGE_OPTIONS as st}
-            <option value={st}>{st > 0 ? `+${st}` : st}</option>
-          {/each}
-        </select>
-      </div>
-      <div {...stylex.attrs(styles.evWrap)}>
-        <EVInput
-          evs={defEvs}
-          oninput={setDefEv}
-          onpreset={(evs) => {
-            defEvs = evs;
-            syncUrl();
-          }}
-          iv={defIv}
-          onIvInput={(v) => (defIv = v)}
-          onIvChange={syncUrl}
-          label="Defender EVs"
-          stats={EV_STATS.filter(
-            (s) =>
-              s.key === "hp" ||
-              s.key === "def" ||
-              s.key === "spd" ||
-              s.key === "spe",
-          )}
-          cols={2}
-        />
-      </div>
-      {@const defNatureMods = defNature ? NATURE_STAT_MODS[defNature] : null}
-      {@const defHp = statValue(baseStat(defender, "hp"), defLevel, {
-        iv: defIv,
-        ev: defEvs.hp,
-        hp: true,
-      })}
-      {@const defDef = statValue(baseStat(defender, "defense"), defLevel, {
-        iv: defIv,
-        ev: defEvs.def,
-        nature: defNatureMods,
-        statKey: "defense",
-      })}
-      {@const defSpd = statValue(
-        baseStat(defender, "special-defense"),
-        defLevel,
-        {
-          iv: defIv,
-          ev: defEvs.spd,
-          nature: defNatureMods,
-          statKey: "special-defense",
-        },
-      )}
-      <div {...stylex.attrs(styles.statGrid)}>
-        <div {...stylex.attrs(styles.statTile)}>
-          <div {...stylex.attrs(styles.statLabel)}>HP</div>
-          <div {...stylex.attrs(styles.statValue)}>{defHp}</div>
+        <div {...stylex.attrs(styles.resultBody)}>
+          <div {...stylex.attrs(styles.hpLabels)}>
+            <span>HP damage</span>
+            <span>{damageResult.minPct}% – {damageResult.maxPct}%</span>
+          </div>
+          <div {...stylex.attrs(styles.hpTrack)}>
+            <div
+              {...stylex.attrs(
+                styles.hpFillMax,
+                dynamic.width(`${Math.min(100, damageResult.maxPct)}%`),
+              )}
+            ></div>
+            <div
+              {...stylex.attrs(
+                styles.hpFillMin,
+                dynamic.width(`${Math.min(100, damageResult.minPct)}%`),
+              )}
+            ></div>
+          </div>
+          <div {...stylex.attrs(styles.damageTotal)}>
+            {roll === "max"
+              ? damageResult.max
+              : roll === "min"
+                ? damageResult.min
+                : `${damageResult.min} – ${damageResult.max}`}
+            <span {...stylex.attrs(styles.damageHp)}
+              >/ {damageResult.hp} HP</span
+            >
+          </div>
+          {#if damageResult.critRange && !crit}
+            <p {...stylex.attrs(styles.critRange)}>
+              With a critical hit: {damageResult.critRange.min} – {damageResult
+                .critRange.max}
+            </p>
+          {/if}
         </div>
-        <div {...stylex.attrs(styles.statTile)}>
-          <div {...stylex.attrs(styles.statLabel)}>Defense</div>
-          <div {...stylex.attrs(styles.statValue)}>{defDef}</div>
+
+        <div {...stylex.attrs(styles.resultStats)}>
+          <div {...stylex.attrs(styles.resultStatTile)}>
+            <div {...stylex.attrs(styles.resultStatLabel)}>Effectiveness</div>
+            <div
+              {...stylex.attrs(
+                styles.resultStatValue,
+                (damageResult.effectiveness ?? 1) >= 2
+                  ? styles.resultStrong
+                  : (damageResult.effectiveness ?? 1) < 1
+                    ? styles.resultResist
+                    : styles.resultNeutral,
+              )}
+            >
+              {damageResult.effLabel}
+            </div>
+          </div>
+          <div {...stylex.attrs(styles.resultStatTile)}>
+            <div {...stylex.attrs(styles.resultStatLabel)}>STAB</div>
+            <div
+              {...stylex.attrs(
+                styles.resultStatValue,
+                damageResult.stab ? styles.resultResist : styles.resultNeutral,
+              )}
+            >
+              {damageResult.stab ? "Yes (+50%)" : "No"}
+            </div>
+          </div>
+          <div {...stylex.attrs(styles.resultStatTile)}>
+            <div {...stylex.attrs(styles.resultStatLabel)}>
+              {damageResult.isSpecial ? "SpA / SpD" : "Atk / Def"}
+            </div>
+            <div {...stylex.attrs(styles.resultStatValue)}>
+              {damageResult.atk} / {damageResult.def}
+            </div>
+          </div>
         </div>
-        <div {...stylex.attrs(styles.statTile)}>
-          <div {...stylex.attrs(styles.statLabel)}>Sp. Def</div>
-          <div {...stylex.attrs(styles.statValue)}>{defSpd}</div>
-        </div>
+
+        {#if bestMoves.length > 0}
+          <div {...stylex.attrs(styles.resultBestMoves)}>
+            {@render bestMovesList()}
+          </div>
+        {/if}
       </div>
     {/if}
-  </div>
-</div>
 
-{#if attacker && defender}
-  <div {...stylex.attrs(styles.speedBanner)}>
-    <span>
-      Speed check: {formatName(attacker.name)} ({attSpeed}) vs {formatName(
-        defender.name,
-      )} ({defSpeed})
-    </span>
-    {#if attSpeed > defSpeed}
-      <span {...stylex.attrs(styles.speedBadgeFaster)}>
-        {formatName(attacker.name)} outspeeds by +{attSpeed - defSpeed}
-      </span>
-    {:else if defSpeed > attSpeed}
-      <span {...stylex.attrs(styles.speedBadgeSlower)}>
-        {formatName(defender.name)} outspeeds by +{defSpeed - attSpeed}
-      </span>
-    {:else}
-      <span {...stylex.attrs(styles.speedBadgeTie)}>Speed tie</span>
-    {/if}
-  </div>
-
-  <div {...stylex.attrs(shared.panel, styles.panelMb6)}>
-    <h2 {...stylex.attrs(styles.panelTitle)}>Conditions</h2>
-    <div {...stylex.attrs(styles.conditionsRow)}>
-      <select
-        data-branded
-        value={weather}
-        onchange={(e) => {
-          weather = e.currentTarget.value;
-          syncUrl();
-        }}
-        aria-label="Weather condition"
-        {...stylex.attrs(shared.nativeSelect, styles.ddW36)}
-      >
-        <option value="">No weather</option>
-        {#each WEATHER_OPTIONS as w}
-          <option value={w.value}>{w.label}</option>
-        {/each}
-      </select>
-      <select
-        data-branded
-        value={terrain}
-        onchange={(e) => {
-          terrain = e.currentTarget.value;
-          syncUrl();
-        }}
-        aria-label="Terrain condition"
-        {...stylex.attrs(shared.nativeSelect, styles.ddW44)}
-      >
-        <option value="">No terrain</option>
-        {#each TERRAIN_OPTIONS as t}
-          <option value={t.value}>{t.label}</option>
-        {/each}
-      </select>
-      <select
-        data-branded
-        value={roll}
-        onchange={(e) => {
-          roll = e.currentTarget.value as typeof roll;
-          syncUrl();
-        }}
-        aria-label="Damage roll"
-        {...stylex.attrs(shared.nativeSelect, styles.ddW52)}
-      >
-        {#each ROLL_OPTIONS as r}
-          <option value={r.value}>{r.label}</option>
-        {/each}
-      </select>
-      <label {...stylex.attrs(styles.critLabel)}>
-        <input
-          type="checkbox"
-          checked={crit}
-          onchange={(e) => {
-            crit = e.currentTarget.checked;
-            syncUrl();
-          }}
-          {...stylex.attrs(styles.critCheckbox)}
-        />
-        Critical hit (×1.5)
-      </label>
-      <label {...stylex.attrs(styles.critLabel)}>
-        <input
-          type="checkbox"
-          checked={burned}
-          onchange={(e) => {
-            burned = e.currentTarget.checked;
-            syncUrl();
-          }}
-          {...stylex.attrs(styles.critCheckbox)}
-        />
-        Attacker burned
-      </label>
-      <label {...stylex.attrs(styles.critLabel)}>
-        <input
-          type="checkbox"
-          checked={reflect}
-          onchange={(e) => {
-            reflect = e.currentTarget.checked;
-            syncUrl();
-          }}
-          {...stylex.attrs(styles.critCheckbox)}
-        />
-        Reflect
-      </label>
-      <label {...stylex.attrs(styles.critLabel)}>
-        <input
-          type="checkbox"
-          checked={lightScreen}
-          onchange={(e) => {
-            lightScreen = e.currentTarget.checked;
-            syncUrl();
-          }}
-          {...stylex.attrs(styles.critCheckbox)}
-        />
-        Light Screen
-      </label>
-    </div>
-    {#if damageResult && !damageResult.noDamage && damageResult.conditions.length > 0}
-      <p {...stylex.attrs(styles.conditionsNote)}>
-        Conditions: {damageResult.conditions.join(" · ")}
-      </p>
-    {/if}
-  </div>
-{/if}
-
-{#if !attacker || !defender}
-  <EmptyState
-    title="Set up a calculation"
-    subtitle="Choose attacker, a damaging move, and a defender to see damage ranges."
-  />
-{:else if !selectedMove}
-  {#if moveList === null && !movesError}
-    <div {...stylex.attrs(shared.panel, styles.loadingPanel)}>
-      <Pokeball spinning sx={styles.pokeballMd} />
-    </div>
-  {:else if movesError}
-    <div {...stylex.attrs(shared.panel, styles.errorPanel)}>
-      <p {...stylex.attrs(styles.errorMessage)}>
-        Couldn't load {formatName(attacker.name)}'s moves — check your
-        connection.
-      </p>
-      <button
-        onclick={() => attacker && loadAttackerMoves(attacker)}
-        {...stylex.attrs(styles.retryButton)}>Try again</button
-      >
-    </div>
-  {:else if bestMoves.length > 0}
-    <div {...stylex.attrs(shared.panel)}>
-      <p {...stylex.attrs(styles.prompt)}>
-        Pick a damaging move to see the damage calculation — or click a
-        suggestion below.
-      </p>
-      {@render bestMovesList("")}
-    </div>
-  {:else}
-    <div {...stylex.attrs(shared.panel, styles.noMovesPanel)}>
-      No damaging moves available for {formatName(attacker.name)} against{" "}
-      {formatName(defender.name)}.
-    </div>
-  {/if}
-{:else if damageResult?.noDamage}
-  <div {...stylex.attrs(shared.panel, styles.noDamagePanel)}>
-    {damageResult.label}
-  </div>
-{:else if damageResult && !damageResult.noDamage}
-  <div {...stylex.attrs(shared.panel)}>
-    <div {...stylex.attrs(styles.resultHeader)}>
-      <h2 {...stylex.attrs(styles.resultTitle)}>Result</h2>
-      <span {...stylex.attrs(styles.resultKoBadge)}>{damageResult.ko}</span>
-    </div>
-
-    <div {...stylex.attrs(styles.resultBody)}>
-      <div {...stylex.attrs(styles.hpLabels)}>
-        <span>HP damage</span>
-        <span>{damageResult.minPct}% – {damageResult.maxPct}%</span>
-      </div>
-      <div {...stylex.attrs(styles.hpTrack)}>
-        <div
-          {...stylex.attrs(
-            styles.hpFillMax,
-            dynamic.width(`${Math.min(100, damageResult.maxPct)}%`),
-          )}
-        ></div>
-        <div
-          {...stylex.attrs(
-            styles.hpFillMin,
-            dynamic.width(`${Math.min(100, damageResult.minPct)}%`),
-          )}
-        ></div>
-      </div>
-      <div {...stylex.attrs(styles.damageTotal)}>
-        {roll === "max"
-          ? damageResult.max
-          : roll === "min"
-            ? damageResult.min
-            : `${damageResult.min} – ${damageResult.max}`}
-        <span {...stylex.attrs(styles.damageHp)}>/ {damageResult.hp} HP</span>
-      </div>
-      {#if damageResult.critRange && !crit}
-        <p {...stylex.attrs(styles.critRange)}>
-          With a critical hit: {damageResult.critRange.min} – {damageResult
-            .critRange.max}
-        </p>
-      {/if}
-    </div>
-
-    <div {...stylex.attrs(styles.resultStats)}>
-      <div {...stylex.attrs(styles.resultStatTile)}>
-        <div {...stylex.attrs(styles.resultStatLabel)}>Effectiveness</div>
-        <div
-          {...stylex.attrs(
-            styles.resultStatValue,
-            (damageResult.effectiveness ?? 1) >= 2
-              ? styles.resultStrong
-              : (damageResult.effectiveness ?? 1) < 1
-                ? styles.resultResist
-                : styles.resultNeutral,
-          )}
-        >
-          {damageResult.effLabel}
-        </div>
-      </div>
-      <div {...stylex.attrs(styles.resultStatTile)}>
-        <div {...stylex.attrs(styles.resultStatLabel)}>STAB</div>
-        <div
-          {...stylex.attrs(
-            styles.resultStatValue,
-            damageResult.stab ? styles.resultResist : styles.resultNeutral,
-          )}
-        >
-          {damageResult.stab ? "Yes (+50%)" : "No"}
-        </div>
-      </div>
-      <div {...stylex.attrs(styles.resultStatTile)}>
-        <div {...stylex.attrs(styles.resultStatLabel)}>
-          {damageResult.isSpecial ? "SpA / SpD" : "Atk / Def"}
-        </div>
-        <div {...stylex.attrs(styles.resultStatValue)}>
-          {damageResult.atk} / {damageResult.def}
-        </div>
-      </div>
-    </div>
-
-    {#if bestMoves.length > 0}
-      <div {...stylex.attrs(styles.resultBestMoves)}>
+    {#if bestMoves.length > 0 && damageResult?.noDamage}
+      <div {...stylex.attrs(shared.panel)}>
         {@render bestMovesList()}
       </div>
     {/if}
   </div>
-{/if}
+  <div {...stylex.attrs(styles.attackerDefenderGrid)}>
+    <div {...stylex.attrs(shared.panel)}>
+      <h2 {...stylex.attrs(styles.panelTitle)}>Attacker</h2>
+      <PokemonSearch
+        bind:value={searchAtt}
+        options={allNames}
+        onselect={onSelectAttacker}
+      />
+      {@render savedTeamSelect("att", "Load attacker from saved team")}
+      {#if loadingAtt}<div {...stylex.attrs(styles.loadingWrap)}>
+          <Pokeball spinning sx={styles.pokeballSm} />
+        </div>{/if}
+      {#if attError}<p {...stylex.attrs(styles.errorText)} role="alert">
+          {attError}
+        </p>{/if}
+      {#if attacker}
+        {@render selectedCard(attacker)}
+        {#if moveList}
+          <div {...stylex.attrs(styles.levelRow)}>
+            <span {...stylex.attrs(styles.levelLabel)}>Level</span>
+            <input
+              type="number"
+              bind:value={attLevel}
+              onchange={syncUrl}
+              min={1}
+              max={100}
+              aria-label="Attacker level"
+              {...stylex.attrs(styles.levelInput)}
+            />
+          </div>
+          <div {...stylex.attrs(styles.natureItemGrid)}>
+            <select
+              data-branded
+              value={attNature}
+              onchange={(e) => {
+                attNature = e.currentTarget.value;
+                syncUrl();
+              }}
+              aria-label="Attacker nature"
+              {...stylex.attrs(shared.nativeSelect)}
+            >
+              <option value="">Neutral nature</option>
+              {#each NATURE_OPTIONS as opt}
+                <option value={opt.value}
+                  >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
+                >
+              {/each}
+            </select>
+            <select
+              data-branded
+              value={attItem}
+              onchange={(e) => {
+                attItem = e.currentTarget.value;
+                syncUrl();
+              }}
+              aria-label="Attacker held item"
+              {...stylex.attrs(shared.nativeSelect)}
+            >
+              <option value="">No item</option>
+              {#each ATTACK_ITEMS as item}
+                <option value={item.label}>{item.label}</option>
+              {/each}
+            </select>
+          </div>
+          {@const attNatureMods = attNature
+            ? NATURE_STAT_MODS[attNature]
+            : null}
+          {@const attAtkVal = statValue(
+            baseStat(attacker, "attack"),
+            attLevel,
+            {
+              iv: attIv,
+              ev: attEvs.atk,
+              nature: attNatureMods,
+              statKey: "attack",
+            },
+          )}
+          {@const attSpaVal = statValue(
+            baseStat(attacker, "special-attack"),
+            attLevel,
+            {
+              iv: attIv,
+              ev: attEvs.spa,
+              nature: attNatureMods,
+              statKey: "special-attack",
+            },
+          )}
+          <details {...stylex.attrs(styles.advancedBox)}>
+            <summary {...stylex.attrs(styles.advancedSummary)}>
+              EVs, IVs, stat stage &amp; computed stats
+              {#if attAdvancedCount > 0}
+                <span {...stylex.attrs(styles.summaryBadge)}
+                  >{attAdvancedCount} custom</span
+                >
+              {/if}
+            </summary>
+            <div {...stylex.attrs(styles.evWrap, styles.advancedBody)}>
+              <EVInput
+                evs={attEvs}
+                oninput={setAttEv}
+                onpreset={(evs) => {
+                  attEvs = evs;
+                  syncUrl();
+                }}
+                iv={attIv}
+                onIvInput={(v) => (attIv = v)}
+                onIvChange={syncUrl}
+              />
+            </div>
+            <div {...stylex.attrs(styles.stageRow)}>
+              <span {...stylex.attrs(styles.levelLabel)}>Offense Stage</span>
+              <select
+                data-branded
+                bind:value={attStage}
+                onchange={syncUrl}
+                aria-label="Attacker stat stage"
+                {...stylex.attrs(styles.stageSelect)}
+              >
+                {#each STAGE_OPTIONS as st}
+                  <option value={st}>{st > 0 ? `+${st}` : st}</option>
+                {/each}
+              </select>
+            </div>
+            <div {...stylex.attrs(styles.statGrid, styles.evWrap)}>
+              <div {...stylex.attrs(styles.statTile)}>
+                <div {...stylex.attrs(styles.statLabel)}>Attack</div>
+                <div {...stylex.attrs(styles.statValue)}>{attAtkVal}</div>
+              </div>
+              <div {...stylex.attrs(styles.statTile)}>
+                <div {...stylex.attrs(styles.statLabel)}>Sp. Atk</div>
+                <div {...stylex.attrs(styles.statValue)}>{attSpaVal}</div>
+              </div>
+              <div {...stylex.attrs(styles.statTile)}>
+                <div {...stylex.attrs(styles.statLabel)}>Speed</div>
+                <div {...stylex.attrs(styles.statValue)}>{attSpeed}</div>
+              </div>
+            </div>
+          </details>
+          <div {...stylex.attrs(styles.moveFilterWrap)}>
+            <input
+              type="search"
+              bind:value={moveFilter}
+              placeholder={`Search ${allMoves.length} moves (level, TM, tutor, egg)…`}
+              aria-label="Filter attacker's moves"
+              {...stylex.attrs(styles.moveFilter)}
+            />
+          </div>
+          <div {...stylex.attrs(styles.moveGrid, styles.moveGridScroll)}>
+            {#each filteredMoveList as m}
+              <MoveTooltip move={m}>
+                {#snippet children()}
+                  <button
+                    onclick={() => pickMove(m)}
+                    {...stylex.attrs(
+                      styles.moveButton,
+                      selectedMove?.name === m.name
+                        ? styles.moveButtonSelected
+                        : styles.moveButtonIdle,
+                    )}
+                  >
+                    <TypeBadge
+                      type={m.type}
+                      size="xs"
+                      tooltip={false}
+                      link={false}
+                    />
+                    <span {...stylex.attrs(styles.moveName)}
+                      >{formatName(m.name)}</span
+                    >
+                    <span {...stylex.attrs(styles.movePower)}
+                      >{m.power ?? "—"}</span
+                    >
+                  </button>
+                {/snippet}
+              </MoveTooltip>
+            {/each}
+          </div>
+        {/if}
+      {/if}
+    </div>
 
-{#if bestMoves.length > 0 && damageResult?.noDamage}
-  <div {...stylex.attrs(shared.panel, styles.panelMt6)}>
-    {@render bestMovesList()}
+    <div {...stylex.attrs(shared.panel)}>
+      <h2 {...stylex.attrs(styles.panelTitle)}>Defender</h2>
+      <PokemonSearch
+        bind:value={searchDef}
+        options={allNames}
+        onselect={onSelectDefender}
+      />
+      {@render savedTeamSelect("def", "Load defender from saved team")}
+      {#if loadingDef}<div {...stylex.attrs(styles.loadingWrap)}>
+          <Pokeball spinning sx={styles.pokeballSm} />
+        </div>{/if}
+      {#if defError}<p {...stylex.attrs(styles.errorText)} role="alert">
+          {defError}
+        </p>{/if}
+      {#if defender}
+        {@render selectedCard(defender)}
+        <div {...stylex.attrs(styles.levelRowDef)}>
+          <span {...stylex.attrs(styles.levelLabel)}>Level</span>
+          <input
+            type="number"
+            bind:value={defLevel}
+            onchange={syncUrl}
+            min={1}
+            max={100}
+            aria-label="Defender level"
+            {...stylex.attrs(styles.levelInput)}
+          />
+        </div>
+        <select
+          data-branded
+          value={defItem}
+          onchange={(e) => {
+            defItem = e.currentTarget.value;
+            syncUrl();
+          }}
+          aria-label="Defender held item"
+          {...stylex.attrs(shared.nativeSelect, styles.dropdownWide)}
+        >
+          <option value="">No item</option>
+          {#each DEFENSE_ITEMS as item}
+            <option value={item.label}>{item.label}</option>
+          {/each}
+        </select>
+        <select
+          data-branded
+          value={defNature}
+          onchange={(e) => {
+            defNature = e.currentTarget.value;
+            syncUrl();
+          }}
+          aria-label="Defender nature"
+          {...stylex.attrs(shared.nativeSelect, styles.dropdownMax)}
+        >
+          <option value="">Neutral nature (defender)</option>
+          {#each NATURE_OPTIONS as opt}
+            <option value={opt.value}
+              >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
+            >
+          {/each}
+        </select>
+        {@const defNatureMods = defNature ? NATURE_STAT_MODS[defNature] : null}
+        {@const defHp = statValue(baseStat(defender, "hp"), defLevel, {
+          iv: defIv,
+          ev: defEvs.hp,
+          hp: true,
+        })}
+        {@const defDef = statValue(baseStat(defender, "defense"), defLevel, {
+          iv: defIv,
+          ev: defEvs.def,
+          nature: defNatureMods,
+          statKey: "defense",
+        })}
+        {@const defSpd = statValue(
+          baseStat(defender, "special-defense"),
+          defLevel,
+          {
+            iv: defIv,
+            ev: defEvs.spd,
+            nature: defNatureMods,
+            statKey: "special-defense",
+          },
+        )}
+        <details {...stylex.attrs(styles.advancedBox)}>
+          <summary {...stylex.attrs(styles.advancedSummary)}>
+            EVs, IVs, stat stage &amp; computed stats
+            {#if defAdvancedCount > 0}
+              <span {...stylex.attrs(styles.summaryBadge)}
+                >{defAdvancedCount} custom</span
+              >
+            {/if}
+          </summary>
+          <div {...stylex.attrs(styles.stageRow, styles.advancedBody)}>
+            <span {...stylex.attrs(styles.levelLabel)}>Defense Stage</span>
+            <select
+              data-branded
+              bind:value={defStage}
+              onchange={syncUrl}
+              aria-label="Defender stat stage"
+              {...stylex.attrs(styles.stageSelect)}
+            >
+              {#each STAGE_OPTIONS as st}
+                <option value={st}>{st > 0 ? `+${st}` : st}</option>
+              {/each}
+            </select>
+          </div>
+          <div {...stylex.attrs(styles.evWrap)}>
+            <EVInput
+              evs={defEvs}
+              oninput={setDefEv}
+              onpreset={(evs) => {
+                defEvs = evs;
+                syncUrl();
+              }}
+              iv={defIv}
+              onIvInput={(v) => (defIv = v)}
+              onIvChange={syncUrl}
+              label="Defender EVs"
+              stats={EV_STATS.filter(
+                (s) =>
+                  s.key === "hp" ||
+                  s.key === "def" ||
+                  s.key === "spd" ||
+                  s.key === "spe",
+              )}
+              cols={2}
+            />
+          </div>
+          <div {...stylex.attrs(styles.statGrid)}>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>HP</div>
+              <div {...stylex.attrs(styles.statValue)}>{defHp}</div>
+            </div>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>Defense</div>
+              <div {...stylex.attrs(styles.statValue)}>{defDef}</div>
+            </div>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>Sp. Def</div>
+              <div {...stylex.attrs(styles.statValue)}>{defSpd}</div>
+            </div>
+          </div>
+        </details>
+      {/if}
+    </div>
   </div>
-{/if}
+
+  {#if attacker && defender}
+    <div {...stylex.attrs(styles.speedBanner)}>
+      <span>
+        Speed check: {formatName(attacker.name)} ({attSpeed}) vs {formatName(
+          defender.name,
+        )} ({defSpeed})
+      </span>
+      {#if attSpeed > defSpeed}
+        <span {...stylex.attrs(styles.speedBadgeFaster)}>
+          {formatName(attacker.name)} outspeeds by +{attSpeed - defSpeed}
+        </span>
+      {:else if defSpeed > attSpeed}
+        <span {...stylex.attrs(styles.speedBadgeSlower)}>
+          {formatName(defender.name)} outspeeds by +{defSpeed - attSpeed}
+        </span>
+      {:else}
+        <span {...stylex.attrs(styles.speedBadgeTie)}>Speed tie</span>
+      {/if}
+    </div>
+
+    <details {...stylex.attrs(shared.panel, styles.panelMb6)}>
+      <summary {...stylex.attrs(styles.conditionsSummary)}>
+        <span {...stylex.attrs(styles.conditionsTitle)}>Conditions</span>
+        {#if activeConditionCount > 0}
+          <span {...stylex.attrs(styles.summaryBadge)}
+            >{activeConditionCount} active</span
+          >
+        {:else}
+          <span {...stylex.attrs(styles.conditionsHint)}
+            >Weather, terrain, rolls, crit, screens</span
+          >
+        {/if}
+      </summary>
+      <div {...stylex.attrs(styles.conditionsRow, styles.advancedBody)}>
+        <select
+          data-branded
+          value={weather}
+          onchange={(e) => {
+            weather = e.currentTarget.value;
+            syncUrl();
+          }}
+          aria-label="Weather condition"
+          {...stylex.attrs(shared.nativeSelect, styles.ddW36)}
+        >
+          <option value="">No weather</option>
+          {#each WEATHER_OPTIONS as w}
+            <option value={w.value}>{w.label}</option>
+          {/each}
+        </select>
+        <select
+          data-branded
+          value={terrain}
+          onchange={(e) => {
+            terrain = e.currentTarget.value;
+            syncUrl();
+          }}
+          aria-label="Terrain condition"
+          {...stylex.attrs(shared.nativeSelect, styles.ddW44)}
+        >
+          <option value="">No terrain</option>
+          {#each TERRAIN_OPTIONS as t}
+            <option value={t.value}>{t.label}</option>
+          {/each}
+        </select>
+        <select
+          data-branded
+          value={roll}
+          onchange={(e) => {
+            roll = e.currentTarget.value as typeof roll;
+            syncUrl();
+          }}
+          aria-label="Damage roll"
+          {...stylex.attrs(shared.nativeSelect, styles.ddW52)}
+        >
+          {#each ROLL_OPTIONS as r}
+            <option value={r.value}>{r.label}</option>
+          {/each}
+        </select>
+        <label {...stylex.attrs(styles.critLabel)}>
+          <input
+            type="checkbox"
+            checked={crit}
+            onchange={(e) => {
+              crit = e.currentTarget.checked;
+              syncUrl();
+            }}
+            {...stylex.attrs(styles.critCheckbox)}
+          />
+          Critical hit (×1.5)
+        </label>
+        <label {...stylex.attrs(styles.critLabel)}>
+          <input
+            type="checkbox"
+            checked={burned}
+            onchange={(e) => {
+              burned = e.currentTarget.checked;
+              syncUrl();
+            }}
+            {...stylex.attrs(styles.critCheckbox)}
+          />
+          Attacker burned
+        </label>
+        <label {...stylex.attrs(styles.critLabel)}>
+          <input
+            type="checkbox"
+            checked={reflect}
+            onchange={(e) => {
+              reflect = e.currentTarget.checked;
+              syncUrl();
+            }}
+            {...stylex.attrs(styles.critCheckbox)}
+          />
+          Reflect
+        </label>
+        <label {...stylex.attrs(styles.critLabel)}>
+          <input
+            type="checkbox"
+            checked={lightScreen}
+            onchange={(e) => {
+              lightScreen = e.currentTarget.checked;
+              syncUrl();
+            }}
+            {...stylex.attrs(styles.critCheckbox)}
+          />
+          Light Screen
+        </label>
+      </div>
+      {#if damageResult && !damageResult.noDamage && damageResult.conditions.length > 0}
+        <p {...stylex.attrs(styles.conditionsNote)}>
+          Conditions: {damageResult.conditions.join(" · ")}
+        </p>
+      {/if}
+    </details>
+  {/if}
+</div>

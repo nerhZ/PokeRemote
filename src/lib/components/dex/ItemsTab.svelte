@@ -5,12 +5,9 @@
   import Pokeball from "#lib/components/Pokeball.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
   import SearchInput from "#lib/components/SearchInput.svelte";
-  import FilterChip from "#lib/components/FilterChip.svelte";
   import Skeleton from "#lib/components/Skeleton.svelte";
-  import InfiniteScroll from "#lib/components/InfiniteScroll.svelte";
   import { onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
-  import { shared } from "#lib/styles/shared.stylex.js";
   import { styles } from "./ItemsTab.styles";
 
   const CATEGORIES: { id: string; label: string; slugs: string[] }[] = [
@@ -47,6 +44,9 @@
     },
   ];
 
+  const PAGE_SIZE = 50;
+  const VISIBLE_STEP = 50;
+
   let items = $state<ItemSummary[]>([]);
   let loading = $state(true);
   let loadingMore = $state(false);
@@ -62,6 +62,7 @@
   let searchLoading = $state(false);
   let searchGen = 0;
   let stalled = $state(false);
+  let visibleCount = $state(VISIBLE_STEP);
 
   let lastQ = "";
   $effect(() => {
@@ -72,9 +73,15 @@
     }
   });
 
+  // Reset pagination when the search or category changes.
+  $effect(() => {
+    const key = `${search}\u0000${activeCategory}`;
+    if (key) visibleCount = VISIBLE_STEP;
+  });
+
   async function load(append = false) {
     const data = await getItemsList({
-      limit: 40,
+      limit: PAGE_SIZE,
       offset: append ? nextOffset : 0,
     });
     items = append ? [...items, ...data.results] : data.results;
@@ -93,6 +100,19 @@
     } finally {
       loadingMore = false;
     }
+  }
+
+  async function showMore() {
+    if (loadingMore) return;
+    const next = visibleCount + VISIBLE_STEP;
+    const q = search.trim();
+    if (!q && !activeCategory && next > items.length && nextOffset < total) {
+      await loadMore();
+    }
+    visibleCount =
+      q || activeCategory
+        ? next
+        : Math.min(next, Math.max(items.length, visibleCount));
   }
 
   onMount(async () => {
@@ -178,25 +198,58 @@
     }
     return q ? searchResults : items;
   });
+
+  let visibleItems = $derived(filtered.slice(0, visibleCount));
+
+  let hasFilter = $derived(Boolean(search.trim() || activeCategory));
+
+  let countLabel = $derived.by(() => {
+    if (!total) return "";
+    if (hasFilter) return `${filtered.length} of ${total} items`;
+    return `${total} items`;
+  });
+
+  let canShowMore = $derived(
+    visibleCount < filtered.length ||
+      (!search.trim() && !activeCategory && nextOffset < total),
+  );
+
+  let paginationTotal = $derived(hasFilter ? filtered.length : total);
 </script>
 
 <div {...stylex.attrs(styles.filterSection)}>
   <div {...stylex.attrs(styles.searchRow)}>
     <div {...stylex.attrs(styles.searchWrap)}>
-      <SearchInput bind:value={search} placeholder="Search all items..." />
+      <SearchInput
+        bind:value={search}
+        placeholder="Search all items..."
+        sx={styles.searchInput}
+      />
     </div>
-    {#if total}
-      <span {...stylex.attrs(styles.countMeta)}>{total} total</span>
+    {#if countLabel}
+      <span aria-live="polite" {...stylex.attrs(styles.countMeta)}>
+        {countLabel}
+      </span>
     {/if}
   </div>
-  <div {...stylex.attrs(styles.chipRow)}>
+  <div
+    role="group"
+    aria-label="Filter items by category"
+    data-scroll-fade="x"
+    {...stylex.attrs(styles.chipRow)}
+  >
     {#each CATEGORIES as cat}
-      <FilterChip
-        label={cat.label}
-        active={activeCategory === cat.id}
-        variant={cat.id === "" ? "inverted" : "accent"}
+      <button
+        type="button"
+        aria-pressed={activeCategory === cat.id}
         onclick={() => selectCategory(cat.id)}
-      />
+        {...stylex.attrs(
+          styles.chip,
+          activeCategory === cat.id && styles.chipActive,
+        )}
+      >
+        {cat.label}
+      </button>
     {/each}
   </div>
 </div>
@@ -221,15 +274,14 @@
   />
 {:else}
   <div {...stylex.attrs(styles.grid)}>
-    {#each filtered as item, i (item.id)}
-      <div
-        data-defer={i >= 18 ? "compact" : undefined}
-        {...stylex.attrs(shared.panel, styles.card)}
-      >
+    {#each visibleItems as item (item.id)}
+      <div {...stylex.attrs(styles.card)}>
         {#if item.sprite}
           <img
             src={item.sprite}
             alt={item.name}
+            loading="lazy"
+            decoding="async"
             {...stylex.attrs(styles.sprite)}
           />
         {:else}
@@ -242,9 +294,11 @@
           <div {...stylex.attrs(styles.meta)}>
             {item.category ? formatName(item.category) : "item"} · ₽{item.cost}
           </div>
-          {#if item.effect}<p {...stylex.attrs(styles.effect)}>
+          {#if item.effect}
+            <p {...stylex.attrs(styles.effect)}>
               {item.effect}
-            </p>{/if}
+            </p>
+          {/if}
         </div>
       </div>
     {/each}
@@ -252,15 +306,27 @@
       <Skeleton rows={6} tiles sx={styles.skeletonTile} />
     {/if}
   </div>
-  {#if !search && !activeCategory}
-    {#if stalled}
-      <div {...stylex.attrs(styles.retryWrap)}>
-        <button onclick={loadMore} {...stylex.attrs(styles.retryButton)}
-          >Couldn't load more items - retry</button
-        >
-      </div>
-    {:else}
-      <InfiniteScroll {loadMore} hasMore={nextOffset < total} />
+
+  <div {...stylex.attrs(styles.pagination)}>
+    {#if !search.trim() && !activeCategory && stalled}
+      <button
+        type="button"
+        onclick={loadMore}
+        {...stylex.attrs(styles.retryButton)}
+        >Couldn't load more items — retry</button
+      >
+    {:else if canShowMore}
+      <button
+        type="button"
+        onclick={showMore}
+        disabled={loadingMore}
+        {...stylex.attrs(styles.showMoreBtn)}
+      >
+        {loadingMore ? "Loading…" : "Show 50 more"}
+      </button>
     {/if}
-  {/if}
+    <span {...stylex.attrs(styles.paginationMeta)}>
+      Showing {Math.min(visibleCount, filtered.length)} of {paginationTotal}
+    </span>
+  </div>
 {/if}

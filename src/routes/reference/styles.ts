@@ -4,10 +4,15 @@ import { tokens } from "../../lib/styles/tokens.stylex";
 
 export const styles = stylex.create({
   tabBar: {
-    marginBottom: "1.25rem",
-    display: "inline-flex",
-    flexWrap: "wrap",
+    marginBottom: "1rem",
+    display: "flex",
+    flexWrap: "nowrap",
+    alignItems: "center",
     gap: "0.25rem",
+    width: "fit-content",
+    maxWidth: "100%",
+    overflowX: "auto",
+    scrollSnapType: "x proximity",
     borderRadius: motion.radiusControl,
     borderWidth: 1,
     borderStyle: "solid",
@@ -17,16 +22,23 @@ export const styles = stylex.create({
   },
   tab: {
     display: "inline-flex",
+    flexShrink: 0,
+    scrollSnapAlign: "start",
     alignItems: "center",
+    justifyContent: "center",
     gap: "0.4rem",
+    minHeight: "2rem",
     cursor: "pointer",
+    whiteSpace: "nowrap",
     borderRadius: "0.4rem",
     borderWidth: 0,
+    backgroundColor: "transparent",
     paddingInline: "0.875rem",
-    paddingBlock: "0.45rem",
+    paddingBlock: "0.375rem",
     fontSize: "0.8125rem",
+    lineHeight: "1.125rem",
     fontWeight: 600,
-    color: tokens.muted,
+    color: tokens.label,
     transitionProperty: "color, background-color",
     transitionDuration: motion.durFast,
     ":hover": {
@@ -34,10 +46,10 @@ export const styles = stylex.create({
     },
   },
   tabActive: {
-    backgroundColor: tokens.surface2,
-    color: tokens.accent,
+    backgroundColor: `color-mix(in srgb, ${tokens.accent} 15%, transparent)`,
+    color: tokens.accentText,
     ":hover": {
-      color: tokens.accent,
+      color: tokens.accentText,
     },
   },
 });

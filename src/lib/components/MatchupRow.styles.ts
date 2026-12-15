@@ -9,7 +9,7 @@ export const styles = stylex.create({
   },
   label: {
     flexShrink: 0,
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 700,
   },
   badges: {

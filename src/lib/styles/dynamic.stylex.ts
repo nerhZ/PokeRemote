@@ -27,4 +27,7 @@ export const dynamic = stylex.create({
     "grid-template-columns": value,
   }),
   opacity: (value: number) => ({ opacity: value }),
+  viewTransitionName: (value: string) => ({
+    "view-transition-name": value,
+  }),
 });

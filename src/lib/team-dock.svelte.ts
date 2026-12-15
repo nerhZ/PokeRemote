@@ -37,8 +37,16 @@ function persist(list: DockMember[]) {
   } catch {}
 }
 
+function isDesktop(): boolean {
+  return (
+    typeof window === "undefined" ||
+    window.matchMedia("(min-width: 64rem)").matches
+  );
+}
+
 let members = $state<DockMember[]>(loadInitial());
-let collapsed = $state(false);
+// On phones the tray starts as a compact pill so it never covers the grid.
+let collapsed = $state(!isDesktop());
 
 const sharedWeaknesses = $derived.by(() => {
   if (members.length < 2) return [];
@@ -73,19 +81,34 @@ export const teamDock = {
   },
   toggle(entry: DockMember) {
     if (members.some((m) => m.id === entry.id)) {
-      members = members.filter((m) => m.id !== entry.id);
+      const next = members.filter((m) => m.id !== entry.id);
+      members = next;
+      persist(next);
     } else if (members.length < 6) {
-      members = [...members, entry];
-      collapsed = false;
+      const next = [...members, entry];
+      members = next;
+      if (isDesktop()) collapsed = false;
+      persist(next);
     }
-    persist(members);
   },
   remove(id: number) {
-    members = members.filter((m) => m.id !== id);
-    persist(members);
+    const next = members.filter((m) => m.id !== id);
+    members = next;
+    persist(next);
+  },
+  /** Replace the whole working team (used when Team Builder edits the roster). */
+  replace(next: DockMember[]) {
+    const copy = next.slice(0, 6).map((m) => ({
+      id: m.id,
+      name: m.name,
+      types: [...m.types],
+    }));
+    members = copy;
+    persist(copy);
   },
   clear() {
-    members = [];
-    persist(members);
+    const next: DockMember[] = [];
+    members = next;
+    persist(next);
   },
 };

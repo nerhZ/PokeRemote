@@ -19,7 +19,7 @@ export const styles = stylex.create({
     backgroundColor: tokens.surf5,
     paddingInline: "0.5rem",
     paddingBlock: "0.125rem",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 700,
     color: tokens.tx60,
     transitionProperty:
@@ -89,7 +89,7 @@ export const styles = stylex.create({
     cursor: "pointer",
     ":hover": {
       backgroundColor: tokens.surf5,
-      color: tokens.accent,
+      color: tokens.accentText,
     },
   },
   sprite: {
@@ -107,7 +107,7 @@ export const styles = stylex.create({
   },
   id: {
     flexShrink: 0,
-    fontSize: "10px",
+    fontSize: "0.75rem",
     color: tokens.tx30,
   },
 });

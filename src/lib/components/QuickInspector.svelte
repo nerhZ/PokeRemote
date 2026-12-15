@@ -213,7 +213,7 @@
                 )}
               >
                 <Icon name={inDock ? "check" : "plus"} size="xs" />
-                <span>{inDock ? "In Dock" : "Team Dock"}</span>
+                <span>{inDock ? "In Team Tray" : "Add to Team"}</span>
               </button>
             </div>
           </div>

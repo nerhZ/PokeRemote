@@ -5,7 +5,9 @@
   import { formatName, type PokemonDetail } from "#lib/pokemon-types.js";
   import { tabListKeydown } from "#lib/utils.js";
   import ComparePanel from "#lib/components/matchup/ComparePanel.svelte";
-  import DamageCalcPanel from "#lib/components/matchup/DamageCalcPanel.svelte";
+  import DamageCalcPanel, {
+    CALC_PARAM_KEYS,
+  } from "#lib/components/matchup/DamageCalcPanel.svelte";
   import ClearButton from "#lib/components/ClearButton.svelte";
   import Icon, { type IconName } from "#lib/components/Icon.svelte";
   import { onMount, untrack } from "svelte";
@@ -31,7 +33,7 @@
   let errorB = $state("");
   let effectGen = 0;
   let calcPanelRef = $state<{
-    swapSides: () => void;
+    swapSides: () => URLSearchParams;
     resetCalc: () => void;
   } | null>(null);
 
@@ -123,11 +125,12 @@
     searchB = prevA?.name ?? "";
     errorA = "";
     errorB = "";
-    calcPanelRef?.swapSides();
-    const params = new URLSearchParams();
+    // Swap calc inputs first, then commit the swapped pair and the new calc
+    // params in a single URL update.
+    const params = new URLSearchParams(calcPanelRef?.swapSides());
     if (pokemonA) params.set("a", pokemonA.name);
     if (pokemonB) params.set("b", pokemonB.name);
-    sync.pushMerged(params, ["a", "b", "att", "def"]);
+    sync.pushMerged(params, [...CALC_PARAM_KEYS, "a", "b", "att", "def"]);
   }
 
   function clearAll() {
@@ -149,7 +152,7 @@
     if (pokemonA && pokemonB) {
       return `${formatName(pokemonA.name)} vs ${formatName(pokemonB.name)} — ${mode} — PokéRemote`;
     }
-    return `${mode} — 1v1 Matchup — PokéRemote`;
+    return `${mode} — Compare & Calc — PokéRemote`;
   });
 </script>
 
@@ -161,10 +164,10 @@
   <div {...stylex.attrs(shared.toolHero)}>
     <div {...stylex.attrs(styles.heroRow)}>
       <div>
-        <h1 {...stylex.attrs(shared.toolHeroTitle)}>1v1 Matchup</h1>
+        <h1 {...stylex.attrs(shared.toolHeroTitle)}>Compare &amp; Calc</h1>
         <p {...stylex.attrs(shared.toolHeroText)}>
-          Compare base stats, radar profiles, and type effectiveness — or switch
-          straight to the competitive damage calculator with the same pair.
+          Compare stats, radar profiles, and type matchups — or switch straight
+          to the damage calculator without re-picking the pair.
         </p>
       </div>
       <div {...stylex.attrs(styles.heroActions)}>
@@ -185,7 +188,7 @@
   <!-- svelte-ignore a11y_interactive_supports_focus -->
   <div
     role="tablist"
-    aria-label="1v1 matchup view"
+    aria-label="Compare and damage calc view"
     onkeydown={(e) =>
       tabListKeydown(
         e,

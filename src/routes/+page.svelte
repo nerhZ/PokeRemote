@@ -13,6 +13,10 @@
   import { teamDock } from "#lib/team-dock.svelte.js";
   import { quickInspector } from "#lib/inspector.svelte.js";
   import {
+    armPokemonTransition,
+    viewTransitionNameForPokemon,
+  } from "#lib/view-transition.js";
+  import {
     TYPE_COLORS,
     TYPE_CHART,
     GEN_RANGES,
@@ -110,8 +114,17 @@
   onMount(() => {
     favorites = getFavorites();
     recent = getRecent();
-    filtersOpen = matchMedia("(min-width: 1280px)").matches;
+    filtersOpen = matchMedia("(min-width: 1440px)").matches;
     loadPhase = "loading";
+
+    // The global app-bar search streams into the Pokédex filter without a
+    // navigation, so typing keeps focus in the header.
+    function onGlobalSearch(e: Event) {
+      const q = (e as CustomEvent<string>).detail ?? "";
+      lastQParam = q;
+      searchQuery = q;
+    }
+    window.addEventListener("pokeremote:global-search", onGlobalSearch);
 
     let cancelled = false;
     getAllPokemonSummaries((done, total) => {
@@ -130,6 +143,7 @@
 
     return () => {
       cancelled = true;
+      window.removeEventListener("pokeremote:global-search", onGlobalSearch);
     };
   });
 
@@ -194,6 +208,7 @@
       lastQParam = trimmed;
       const params = new URLSearchParams();
       if (trimmed) params.set("q", trimmed);
+      else sync.clearPageState();
       sync.pushMerged(params, trimmed ? [] : ["q"]);
     }, 200);
     return () => clearTimeout(timer);
@@ -354,6 +369,34 @@
     e.preventDefault();
     e.stopPropagation();
     quickInspector.open(name);
+  }
+
+  /** Arm the shared artwork transition on the exact card the user opened. */
+  function onCardOpen(e: MouseEvent, p: CachedPokemonSummary) {
+    if (
+      e.button !== 0 ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey ||
+      !armPokemonTransition(p.id)
+    )
+      return;
+    const art = (e.currentTarget as HTMLElement)
+      .closest("article")
+      ?.querySelector<HTMLElement>("[data-card-art]");
+    if (art) art.style.viewTransitionName = viewTransitionNameForPokemon(p.id);
+  }
+
+  function jumpToGeneration(label: string) {
+    if (!label) return;
+    const id = `gen-${generationShortLabel(label)}`;
+    const el = document.getElementById(id);
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el?.scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "start",
+    });
   }
 
   function applyFilters(
@@ -613,6 +656,12 @@
     { label: "Moves", key: "moves" },
   ] as const;
 
+  const SPECIAL_LABELS: Record<Exclude<SpecialFilter, "">, string> = {
+    legendary: "Legendary",
+    mythical: "Mythical",
+    "non-legendary": "No Legendaries",
+  };
+
   let activeFilterCount = $derived(
     activeTypes.length +
       activeGens.length +
@@ -623,6 +672,33 @@
   );
 
   let canReset = $derived(searchQuery !== "" || activeFilterCount > 0);
+
+  const isDexOrder = $derived(sortBy === "id-asc" || sortBy === "id-desc");
+
+  // When sorted by dex number, split the grid into sticky generation sections
+  // so 1,025 cards become scannable instead of one endless wall.
+  let gridGroups = $derived.by(() => {
+    if (!isDexOrder)
+      return [{ id: "all", label: "", region: "", items: filtered }];
+    const groups: {
+      id: string;
+      label: string;
+      region: string;
+      items: CachedPokemonSummary[];
+    }[] = [];
+    for (const gen of GEN_RANGES) {
+      const items = filtered.filter((p) => p.gen === gen.label);
+      if (!items.length) continue;
+      const short = generationShortLabel(gen.label);
+      groups.push({
+        id: `gen-${short}`,
+        label: `Gen ${short}`,
+        region: gen.label.match(/\(([^)]+)\)/)?.[1] ?? "",
+        items,
+      });
+    }
+    return groups;
+  });
 
   function resetFilters() {
     searchQuery = "";
@@ -655,6 +731,8 @@
     if (val >= 65) return "#f59e0b";
     return "#ef4444";
   }
+
+  let totalCount = $derived(allPokemon.length || TOTAL_SPECIES);
 </script>
 
 <svelte:head>
@@ -663,13 +741,21 @@
 
 <div {...stylex.attrs(styles.root)}>
   <div {...stylex.attrs(styles.container)}>
-    <!-- Compact Hardware Command Bar -->
+    <!-- Search & filter toolbar -->
     <div {...stylex.attrs(styles.commandBar)}>
-      <div {...stylex.attrs(styles.telemetry)}>
-        <span {...stylex.attrs(styles.led)}></span>
-        <span role="status" aria-live="polite"
-          >DEX // {filtered.length}/{allPokemon.length || TOTAL_SPECIES}</span
-        >
+      <div
+        {...stylex.attrs(styles.resultsSummary)}
+        role="status"
+        aria-live="polite"
+      >
+        {#if activeFilterCount > 0 || searchQuery}
+          Showing <strong {...stylex.attrs(styles.resultsSummaryValue)}
+            >{filtered.length.toLocaleString()}</strong
+          >
+          of {totalCount.toLocaleString()}
+        {:else}
+          {totalCount.toLocaleString()} Pokémon
+        {/if}
       </div>
 
       <div {...stylex.attrs(styles.searchWrap)}>
@@ -719,13 +805,22 @@
         <button
           type="button"
           onclick={() => (showFavoritesOnly = !showFavoritesOnly)}
+          aria-pressed={showFavoritesOnly}
+          aria-label={showFavoritesOnly
+            ? "Show all Pokémon (favorites filter is on)"
+            : "Show favorites only"}
           {...stylex.attrs(
             styles.controlBtn,
             showFavoritesOnly && styles.favActiveBtn,
           )}
         >
           <Icon name={showFavoritesOnly ? "star-filled" : "star"} size="xs" />
-          <span>{favorites.length || ""}</span>
+          <span>Favorites</span>
+          {#if favorites.length > 0}
+            <span {...stylex.attrs(styles.controlCount)}
+              >{favorites.length}</span
+            >
+          {/if}
         </button>
 
         <select
@@ -735,23 +830,50 @@
           aria-label="Sort Pokémon"
           {...stylex.attrs(styles.sortSelect)}
         >
-          <option value="id-asc">Dex # ↑</option>
-          <option value="id-desc">Dex # ↓</option>
-          <option value="name-asc">Name A–Z</option>
-          <option value="name-desc">Name Z–A</option>
-          <option value="bst-desc">BST ↓</option>
-          <option value="bst-asc">BST ↑</option>
-          <option value="hp-desc">HP ↓</option>
-          <option value="atk-desc">Attack ↓</option>
-          <option value="def-desc">Defense ↓</option>
-          <option value="spa-desc">Sp. Atk ↓</option>
-          <option value="spd-desc">Sp. Def ↓</option>
-          <option value="spe-desc">Speed ↓</option>
-          <option value="exp-desc">Base Exp ↓</option>
-          <option value="ht-desc">Height ↓</option>
-          <option value="wt-desc">Weight ↓</option>
-          <option value="moves-desc">Moves ↓</option>
+          <optgroup label="Dex number">
+            <option value="id-asc">Dex # ↑</option>
+            <option value="id-desc">Dex # ↓</option>
+          </optgroup>
+          <optgroup label="Name">
+            <option value="name-asc">Name A–Z</option>
+            <option value="name-desc">Name Z–A</option>
+          </optgroup>
+          <optgroup label="Base stats">
+            <option value="bst-desc">BST ↓</option>
+            <option value="bst-asc">BST ↑</option>
+            <option value="hp-desc">HP ↓</option>
+            <option value="atk-desc">Attack ↓</option>
+            <option value="def-desc">Defense ↓</option>
+            <option value="spa-desc">Sp. Atk ↓</option>
+            <option value="spd-desc">Sp. Def ↓</option>
+            <option value="spe-desc">Speed ↓</option>
+          </optgroup>
+          <optgroup label="Other">
+            <option value="exp-desc">Base Exp ↓</option>
+            <option value="ht-desc">Height ↓</option>
+            <option value="wt-desc">Weight ↓</option>
+            <option value="moves-desc">Moves ↓</option>
+          </optgroup>
         </select>
+
+        {#if isDexOrder && filtered.length > 0 && viewMode !== "table"}
+          <select
+            data-branded
+            value=""
+            onchange={(e) => {
+              jumpToGeneration(e.currentTarget.value);
+              e.currentTarget.value = "";
+            }}
+            aria-label="Jump to generation"
+            title="Jump to generation"
+            {...stylex.attrs(styles.sortSelect)}
+          >
+            <option value="">Jump to gen…</option>
+            {#each GEN_RANGES as gen}
+              <option value={gen.label}>{gen.label}</option>
+            {/each}
+          </select>
+        {/if}
 
         <div
           {...stylex.attrs(styles.viewSwitcher)}
@@ -840,26 +962,85 @@
       </div>
     {/if}
 
-    {#if activeResists.length > 0}
-      <div {...stylex.attrs(styles.resistsBanner)}>
-        <span {...stylex.attrs(styles.resistsLabel)}>Resisting</span>
-        {#each activeResists as rt}
+    {#if activeFilterCount > 0 || searchQuery}
+      <div {...stylex.attrs(styles.activeFilters)} aria-label="Active filters">
+        <span {...stylex.attrs(styles.activeFiltersLabel)}>Filters</span>
+        {#if searchQuery}
+          <button
+            type="button"
+            onclick={() => (searchQuery = "")}
+            aria-label={`Clear search ${searchQuery}`}
+            {...stylex.attrs(styles.activeFilterChip)}
+          >
+            Search: {searchQuery} <span aria-hidden="true">×</span>
+          </button>
+        {/if}
+        {#each activeTypes as t (t)}
+          <button
+            type="button"
+            onclick={() => setTypes(activeTypes.filter((x) => x !== t))}
+            aria-label={`Remove ${formatName(t)} type filter`}
+            {...stylex.attrs(styles.activeFilterChip)}
+          >
+            {formatName(t)} <span aria-hidden="true">×</span>
+          </button>
+        {/each}
+        {#each activeGens as g (g)}
+          <button
+            type="button"
+            onclick={() => setGens(activeGens.filter((x) => x !== g))}
+            aria-label={`Remove ${g} filter`}
+            {...stylex.attrs(styles.activeFilterChip)}
+          >
+            Gen {generationShortLabel(g)} <span aria-hidden="true">×</span>
+          </button>
+        {/each}
+        {#if special}
+          <button
+            type="button"
+            onclick={() => setSpecial("")}
+            aria-label={`Remove ${SPECIAL_LABELS[special]} filter`}
+            {...stylex.attrs(styles.activeFilterChip)}
+          >
+            {SPECIAL_LABELS[special]} <span aria-hidden="true">×</span>
+          </button>
+        {/if}
+        {#each activeRoles as role (role)}
+          <button
+            type="button"
+            onclick={() => setRoles(activeRoles.filter((x) => x !== role))}
+            aria-label={`Remove ${ROLE_BY_ID[role].label} role filter`}
+            {...stylex.attrs(styles.activeFilterChip)}
+          >
+            {ROLE_BY_ID[role].label} <span aria-hidden="true">×</span>
+          </button>
+        {/each}
+        {#if showFavoritesOnly}
+          <button
+            type="button"
+            onclick={() => (showFavoritesOnly = false)}
+            aria-label="Remove favorites filter"
+            {...stylex.attrs(styles.activeFilterChip)}
+          >
+            Favorites <span aria-hidden="true">×</span>
+          </button>
+        {/if}
+        {#each activeResists as rt (rt)}
           <button
             type="button"
             onclick={() => setResists(activeResists.filter((x) => x !== rt))}
             aria-label={`Remove ${formatName(rt)} resist filter`}
-            {...stylex.attrs(styles.resistsChip)}
+            {...stylex.attrs(styles.activeFilterChip, styles.resistChip)}
           >
-            <span>{formatName(rt)}</span>
-            <span aria-hidden="true">×</span>
+            Resists {formatName(rt)} <span aria-hidden="true">×</span>
           </button>
         {/each}
         <button
           type="button"
-          onclick={() => setResists([])}
-          {...stylex.attrs(styles.recentClear)}
+          onclick={resetFilters}
+          {...stylex.attrs(styles.activeFiltersClear)}
         >
-          Clear resists
+          Clear all
         </button>
       </div>
     {/if}
@@ -982,10 +1163,16 @@
           </div>
         </div>
 
-        <div {...stylex.attrs(styles.filterGroup)}>
-          <span {...stylex.attrs(styles.filterGroupLabel)}>Stat Role · AND</span
-          >
-          <div {...stylex.attrs(styles.chipRow)}>
+        <details {...stylex.attrs(styles.advancedDetails)}>
+          <summary {...stylex.attrs(styles.advancedSummary)}>
+            Advanced filters
+            {#if activeRoles.length + activeResists.length > 0}
+              <span {...stylex.attrs(styles.advancedCount)}
+                >{activeRoles.length + activeResists.length}</span
+              >
+            {/if}
+          </summary>
+          <div {...stylex.attrs(styles.chipRow, styles.advancedBody)}>
             <FilterChip
               label="All"
               active={activeRoles.length === 0}
@@ -1010,7 +1197,27 @@
               />
             {/each}
           </div>
-        </div>
+          <div {...stylex.attrs(styles.advancedSubGroup)}>
+            <span {...stylex.attrs(styles.filterGroupLabel)}>Resists · AND</span
+            >
+            <div {...stylex.attrs(styles.chipRow, styles.advancedBody)}>
+              {#each ALL_TYPES as t}
+                <FilterChip
+                  label={t}
+                  active={activeResists.includes(t)}
+                  variant="color"
+                  color={TYPE_COLORS[t]}
+                  onclick={() =>
+                    setResists(
+                      activeResists.includes(t)
+                        ? activeResists.filter((x) => x !== t)
+                        : [...activeResists, t],
+                    )}
+                />
+              {/each}
+            </div>
+          </div>
+        </details>
       </aside>
 
       <!-- Main Pokédex Content Area -->
@@ -1205,11 +1412,11 @@
                           type="button"
                           onclick={(e) => onDock(e, p)}
                           title={inDock
-                            ? "Remove from Team Dock"
-                            : "Add to Team Dock"}
+                            ? "Remove from team tray"
+                            : "Add to team tray"}
                           aria-label={inDock
-                            ? "Remove from Team Dock"
-                            : "Add to Team Dock"}
+                            ? "Remove from team tray"
+                            : "Add to team tray"}
                           {...stylex.attrs(
                             styles.cardIconBtn,
                             inDock && styles.dockActive,
@@ -1231,213 +1438,236 @@
               viewMode === "compact" && styles.gridCompact,
             )}
           >
-            {#each filtered as p, i (p.id)}
-              {@const primaryColor = typeColor(p.types)}
-              {@const fav = favorites.some((f) => f.id === p.id)}
-              {@const inDock = teamDock.has(p.id)}
-              {@const forms = p.forms || []}
-              {@const hasForms = (p.form_count ?? forms.length) > 1}
-              <Popover
-                open={hasForms && expandedId === p.id}
-                align="end"
-                defer={i >= 20
-                  ? viewMode === "compact"
-                    ? "compact"
-                    : "card"
-                  : undefined}
-                onClose={() => {
-                  if (expandedId === p.id) expandedId = null;
-                }}
-                panelSx={styles.formsPanel}
-              >
-                {#snippet trigger()}
-                  <article
-                    {...stylex.attrs(
-                      shared.pokeCard,
-                      shared.cardEnter,
-                      stylex.defaultMarker(),
-                      dynamic.animationDelay(`${Math.min(i, 12) * 25}ms`),
-                    )}
+            {#each gridGroups as group (group.id)}
+              {#if group.label}
+                <h2
+                  id={group.id}
+                  data-gen-header
+                  {...stylex.attrs(styles.genHeader)}
+                >
+                  <span {...stylex.attrs(styles.genHeaderLabel)}
+                    >{group.label}</span
                   >
-                    <div
+                  {#if group.region}
+                    <span {...stylex.attrs(styles.genHeaderRegion)}
+                      >{group.region}</span
+                    >
+                  {/if}
+                  <span {...stylex.attrs(styles.genHeaderCount)}
+                    >{group.items.length} shown</span
+                  >
+                </h2>
+              {/if}
+              {#each group.items as p (p.id)}
+                {@const i = (rankMap.get(p.id) ?? 1) - 1}
+                {@const primaryColor = typeColor(p.types)}
+                {@const fav = favorites.some((f) => f.id === p.id)}
+                {@const inDock = teamDock.has(p.id)}
+                {@const forms = p.forms || []}
+                {@const hasForms = (p.form_count ?? forms.length) > 1}
+                <Popover
+                  open={hasForms && expandedId === p.id}
+                  align="end"
+                  defer={i >= 20
+                    ? viewMode === "compact"
+                      ? "compact"
+                      : "card"
+                    : undefined}
+                  onClose={() => {
+                    if (expandedId === p.id) expandedId = null;
+                  }}
+                  panelSx={styles.formsPanel}
+                >
+                  {#snippet trigger()}
+                    <article
                       {...stylex.attrs(
-                        styles.cardImageWrap,
-                        viewMode === "compact" && styles.cardImageWrapCompact,
+                        shared.pokeCard,
+                        shared.cardEnter,
+                        stylex.defaultMarker(),
+                        dynamic.animationDelay(`${Math.min(i, 12) * 25}ms`),
                       )}
                     >
                       <div
+                        data-card-art
                         {...stylex.attrs(
-                          styles.cardGlow,
-                          dynamic.background(
-                            `radial-gradient(circle at 50% 68%, ${primaryColor}22 0%, transparent 65%)`,
-                          ),
+                          styles.cardImageWrap,
+                          viewMode === "compact" && styles.cardImageWrapCompact,
                         )}
-                      ></div>
-                      <PokemonImage
-                        src={p.image}
-                        id={p.id}
-                        alt={p.name}
-                        sx={[
-                          styles.cardImage,
-                          spriteMode.active
-                            ? styles.cardImageActive
-                            : styles.cardImageFit,
-                        ]}
-                      />
-                      <span
-                        {...stylex.attrs(
-                          styles.idBadge,
-                          dynamic.color(primaryColor),
-                        )}>{formatId(p.id)}</span
                       >
-                      <div {...stylex.attrs(styles.cardActionCol)}>
-                        <button
-                          type="button"
-                          data-hit-expand
-                          onclick={(e) => onFav(e, p)}
-                          {...stylex.attrs(
-                            styles.cardIconBtn,
-                            fav && styles.favActive,
-                          )}
-                          aria-label={fav ? "Remove favorite" : "Add favorite"}
-                          title={fav ? "Remove favorite" : "Add favorite"}
-                        >
-                          <Icon name={fav ? "star-filled" : "star"} size="xs" />
-                        </button>
-                        <button
-                          type="button"
-                          data-hit-expand
-                          onclick={(e) => onInspect(e, p.name)}
-                          {...stylex.attrs(styles.cardIconBtn)}
-                          aria-label={`Quick inspect ${formatName(p.name)}`}
-                          title="Quick inspect (or Shift+Click any Pokémon)"
-                        >
-                          <Icon name="eye" size="xs" />
-                        </button>
-                        <button
-                          type="button"
-                          data-hit-expand
-                          onclick={(e) => onDock(e, p)}
-                          {...stylex.attrs(
-                            styles.cardIconBtn,
-                            inDock && styles.dockActive,
-                          )}
-                          aria-label={inDock
-                            ? "Remove from Team Dock"
-                            : "Add to Team Dock"}
-                          title={inDock
-                            ? "Remove from Team Dock"
-                            : "Add to Team Dock"}
-                        >
-                          <Icon name={inDock ? "check" : "plus"} size="xs" />
-                        </button>
-                      </div>
-                      {#if p.is_legendary}
+                        <PokemonImage
+                          src={p.image}
+                          id={p.id}
+                          alt={p.name}
+                          sx={[
+                            styles.cardImage,
+                            spriteMode.active
+                              ? styles.cardImageActive
+                              : styles.cardImageFit,
+                          ]}
+                        />
                         <span
                           {...stylex.attrs(
-                            styles.specialPip,
-                            shared.legendaryBadge,
-                          )}>LEG</span
+                            styles.idBadge,
+                            dynamic.color(primaryColor),
+                          )}>{formatId(p.id)}</span
                         >
-                      {:else if p.is_mythical}
-                        <span
-                          {...stylex.attrs(
-                            styles.specialPip,
-                            shared.mythicalBadge,
-                          )}>MYTH</span
-                        >
-                      {/if}
-                      {#if hasForms}
-                        <button
-                          type="button"
-                          data-hit-expand
-                          onclick={(e) => toggleForms(e, p.id)}
-                          {...stylex.attrs(styles.formsBtn)}
-                          >{forms.length} forms {expandedId === p.id
-                            ? "▴"
-                            : "▾"}</button
-                        >
-                      {/if}
-                    </div>
-                    <div
-                      {...stylex.attrs(
-                        styles.cardBody,
-                        viewMode === "compact" && styles.cardBodyCompact,
-                      )}
-                    >
-                      <div {...stylex.attrs(styles.cardHeadRow)}>
-                        <h3 {...stylex.attrs(styles.cardName)}>
-                          <a
-                            href={resolve(`pokemon/${p.name}`)}
-                            data-card-link
-                            {...stylex.attrs(styles.cardLink)}
+                        <div {...stylex.attrs(styles.cardActionCol)}>
+                          <button
+                            type="button"
+                            data-hit-expand
+                            onclick={(e) => onFav(e, p)}
+                            {...stylex.attrs(
+                              styles.cardIconBtn,
+                              fav && styles.favActive,
+                            )}
+                            aria-label={fav
+                              ? "Remove favorite"
+                              : "Add favorite"}
+                            title={fav ? "Remove favorite" : "Add favorite"}
                           >
-                            <span {...stylex.attrs(styles.cardNameText)}
-                              >{formatName(p.name)}</span
-                            >
-                          </a>
-                        </h3>
-                        {#if p.bst}
-                          <span {...stylex.attrs(styles.bstLabel)}>{p.bst}</span
+                            <Icon
+                              name={fav ? "star-filled" : "star"}
+                              size="xs"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            data-hit-expand
+                            onclick={(e) => onInspect(e, p.name)}
+                            {...stylex.attrs(
+                              styles.cardIconBtn,
+                              styles.cardInspectBtn,
+                            )}
+                            aria-label={`Quick inspect ${formatName(p.name)}`}
+                            title="Quick inspect (or Shift+Click any Pokémon)"
+                          >
+                            <Icon name="eye" size="xs" />
+                          </button>
+                          <button
+                            type="button"
+                            data-hit-expand
+                            onclick={(e) => onDock(e, p)}
+                            {...stylex.attrs(
+                              styles.cardIconBtn,
+                              inDock && styles.dockActive,
+                            )}
+                            aria-label={inDock
+                              ? "Remove from team tray"
+                              : "Add to team tray"}
+                            title={inDock
+                              ? "Remove from team tray"
+                              : "Add to team tray"}
+                          >
+                            <Icon name={inDock ? "check" : "plus"} size="xs" />
+                          </button>
+                        </div>
+                        {#if p.is_legendary}
+                          <span
+                            {...stylex.attrs(
+                              styles.specialPip,
+                              shared.legendaryBadge,
+                            )}>LEG</span
+                          >
+                        {:else if p.is_mythical}
+                          <span
+                            {...stylex.attrs(
+                              styles.specialPip,
+                              shared.mythicalBadge,
+                            )}>MYTH</span
+                          >
+                        {/if}
+                        {#if hasForms}
+                          <button
+                            type="button"
+                            data-hit-expand
+                            onclick={(e) => toggleForms(e, p.id)}
+                            {...stylex.attrs(styles.formsBtn)}
+                            >{forms.length} forms {expandedId === p.id
+                              ? "▴"
+                              : "▾"}</button
                           >
                         {/if}
                       </div>
-                      <div {...stylex.attrs(styles.typeRow)}>
-                        {#each p.types || [] as type}
-                          <span {...stylex.attrs(styles.typeBadgeWrap)}>
-                            <TypeBadge
-                              {type}
-                              size="xs"
-                              focusable={false}
-                              link={false}
-                            />
-                          </span>
-                        {/each}
-                        <span
-                          {...stylex.attrs(
-                            shared.grow,
-                            styles.genBadge,
-                            dynamic.background(`${primaryColor}2b`),
-                          )}>{generationShortLabel(getGeneration(p.id))}</span
-                        >
-                      </div>
-                    </div>
-                    <div
-                      {...stylex.attrs(
-                        shared.typeEdge,
-                        dynamic.background(
-                          `linear-gradient(90deg, ${primaryColor}, ${TYPE_COLORS[p.types?.[1]] || primaryColor})`,
-                        ),
-                      )}
-                    ></div>
-                  </article>
-                {/snippet}
-                {#snippet panel()}
-                  {#each forms as form}
-                    <a
-                      href={resolve(`pokemon/${form.name}`)}
-                      {...stylex.attrs(styles.formLink)}
-                    >
-                      <PokemonImage
-                        src={form.image}
-                        id={form.id}
-                        alt={form.name}
-                        sx={styles.formImage}
-                      />
-                      <div {...stylex.attrs(styles.formBody)}>
-                        <div {...stylex.attrs(styles.formName)}>
-                          {formLabel(form.name, p.name)}
+                      <div
+                        {...stylex.attrs(
+                          styles.cardBody,
+                          viewMode === "compact" && styles.cardBodyCompact,
+                        )}
+                      >
+                        <div {...stylex.attrs(styles.cardHeadRow)}>
+                          <h3 {...stylex.attrs(styles.cardName)}>
+                            <a
+                              href={resolve(`pokemon/${p.name}`)}
+                              data-card-link
+                              onclick={(e) => onCardOpen(e, p)}
+                              title={p.bst
+                                ? `${formatName(p.name)} · BST ${p.bst}`
+                                : formatName(p.name)}
+                              {...stylex.attrs(styles.cardLink)}
+                            >
+                              <span {...stylex.attrs(styles.cardNameText)}
+                                >{formatName(p.name)}</span
+                              >
+                            </a>
+                          </h3>
                         </div>
-                        <div {...stylex.attrs(styles.formMeta)}>
-                          {formatId(form.id)}{form.is_default
-                            ? " · default"
-                            : ""}
+                        <div {...stylex.attrs(styles.typeRow)}>
+                          {#each p.types || [] as type}
+                            <span {...stylex.attrs(styles.typeBadgeWrap)}>
+                              <TypeBadge
+                                {type}
+                                size="xs"
+                                focusable={false}
+                                link={false}
+                              />
+                            </span>
+                          {/each}
+                          <span
+                            {...stylex.attrs(
+                              shared.grow,
+                              styles.genBadge,
+                              dynamic.background(`${primaryColor}2b`),
+                            )}>{generationShortLabel(getGeneration(p.id))}</span
+                          >
                         </div>
                       </div>
-                    </a>
-                  {/each}
-                {/snippet}
-              </Popover>
+                      <div
+                        {...stylex.attrs(
+                          shared.typeEdge,
+                          dynamic.background(
+                            `linear-gradient(90deg, ${primaryColor}, ${TYPE_COLORS[p.types?.[1]] || primaryColor})`,
+                          ),
+                        )}
+                      ></div>
+                    </article>
+                  {/snippet}
+                  {#snippet panel()}
+                    {#each forms as form}
+                      <a
+                        href={resolve(`pokemon/${form.name}`)}
+                        {...stylex.attrs(styles.formLink)}
+                      >
+                        <PokemonImage
+                          src={form.image}
+                          id={form.id}
+                          alt={form.name}
+                          sx={styles.formImage}
+                        />
+                        <div {...stylex.attrs(styles.formBody)}>
+                          <div {...stylex.attrs(styles.formName)}>
+                            {formLabel(form.name, p.name)}
+                          </div>
+                          <div {...stylex.attrs(styles.formMeta)}>
+                            {formatId(form.id)}{form.is_default
+                              ? " · default"
+                              : ""}
+                          </div>
+                        </div>
+                      </a>
+                    {/each}
+                  {/snippet}
+                </Popover>
+              {/each}
             {/each}
           </div>
         {/if}

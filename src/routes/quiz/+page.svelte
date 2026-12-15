@@ -25,6 +25,7 @@
   } from "#lib/storage.js";
   import { flashCopy, tabListKeydown, type CopyStatus } from "#lib/utils.js";
   import PokemonSearch from "#lib/components/PokemonSearch.svelte";
+  import PokemonImage from "#lib/components/PokemonImage.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
   import TypeBadge from "#lib/components/TypeBadge.svelte";
@@ -37,6 +38,15 @@
   type Difficulty = "easy" | "normal" | "hard";
   type QuizMode =
     "silhouette" | "cry" | "dex" | "higher-lower" | "matchup" | "daily";
+
+  type RoundAnswer = {
+    key: string;
+    pokemon: { name: string; id: number } | null;
+    label: string;
+    correct: boolean;
+  };
+
+  const ROUND_LENGTH = 10;
 
   const MODES: { id: QuizMode; label: string }[] = [
     { id: "silhouette", label: "Silhouette" },
@@ -94,6 +104,9 @@
   let hintGen = 0;
   let roundGen = 0;
   let panelRef: HTMLElement | undefined = $state();
+  let modeTabsRef: HTMLDivElement | undefined = $state();
+  let roundRecords = $state<RoundAnswer[]>([]);
+  let recapRequested = $state(false);
 
   let matchupExpected = $derived(
     matchupDef.reduce((acc, d) => acc * (TYPE_CHART[matchupAtk]?.[d] ?? 1), 1),
@@ -104,6 +117,58 @@
   let dailyState = $state<DailyQuizState>(getDailyQuizState(todayStr));
   let dailyTargets = $state<{ name: string; id: number }[]>([]);
   let dailyCopyStatus = $state<CopyStatus>("idle");
+
+  let roundDone = $derived(
+    mode === "daily"
+      ? dailyState.completed
+      : roundRecords.length >= ROUND_LENGTH,
+  );
+  // The final answer's reveal stays on screen until the player asks for the
+  // recap (or the completed Daily is opened again).
+  let showRecap = $derived(recapRequested && roundDone);
+
+  let dailyRecap = $derived<RoundAnswer[]>(
+    dailyState.results.map((res, i) => {
+      const t = dailyTargets[i];
+      return {
+        key: `daily-${i}-${t?.id ?? "unknown"}`,
+        pokemon: t ?? null,
+        label: t ? formatName(t.name) : `Pokémon #${i + 1}`,
+        correct: res === "correct",
+      };
+    }),
+  );
+
+  let recapAnswers = $derived(mode === "daily" ? dailyRecap : roundRecords);
+  let recapCorrect = $derived(recapAnswers.filter((a) => a.correct).length);
+  let recapTotal = $derived(
+    mode === "daily" ? 5 : Math.max(roundRecords.length, ROUND_LENGTH),
+  );
+  let recapMissed = $derived(recapAnswers.filter((a) => !a.correct));
+
+  // Keep the selected mode tab visible in the horizontally scrollable tab row.
+  $effect(() => {
+    const container = modeTabsRef;
+    if (!container) return;
+    const active = container.querySelector<HTMLElement>(
+      `[data-mode="${mode}"]`,
+    );
+    if (!active || container.scrollWidth <= container.clientWidth + 1) return;
+    const reduce = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    // Scroll only the tab row (never the page) to center the active tab.
+    const activeRect = active.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    const left =
+      container.scrollLeft +
+      (activeRect.left - containerRect.left) -
+      (containerRect.width - activeRect.width) / 2;
+    container.scrollTo({
+      left: Math.max(0, left),
+      behavior: reduce ? "auto" : "smooth",
+    });
+  });
 
   /** Deterministic PRNG seeded by YYYY-MM-DD so everyone gets the same Daily 5. */
   function dailyIds(ids: number[], dateStr: string): number[] {
@@ -187,6 +252,8 @@
   }
 
   async function newRound(autoFocus = false) {
+    recapRequested = false;
+    roundLoading = false;
     revealed = false;
     hint = "";
     guess = "";
@@ -319,15 +386,12 @@
         guessMatchup(MATCHUP_CHOICES[Number(e.key) - 1].value);
         return;
       }
-      if (
-        e.key === "Enter" &&
-        revealed &&
-        !(mode === "daily" && dailyState.completed)
-      ) {
+      if (e.key === "Enter" && revealed && !showRecap) {
         if (e.isComposing || e.keyCode === 229) return;
         if (tag === "BUTTON") return;
         e.preventDefault();
-        newRound(true);
+        if (roundDone) finishRound();
+        else newRound(true);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -338,12 +402,31 @@
     if (mode === next) return;
     mode = next;
     streak = 0;
+    roundRecords = [];
     newRound();
+    // A completed Daily opens straight to its saved recap.
+    recapRequested = next === "daily" && dailyState.completed;
   }
 
   function changeDifficulty(d: string) {
     difficulty = d as Difficulty;
+    roundRecords = [];
     newRound();
+  }
+
+  function changeGeneration() {
+    roundRecords = [];
+    newRound();
+  }
+
+  function finishRound() {
+    if (roundDone) recapRequested = true;
+  }
+
+  function playAgain() {
+    roundRecords = [];
+    streak = 0;
+    newRound(true);
   }
 
   async function revealType() {
@@ -363,7 +446,34 @@
     }
   }
 
+  function buildAnswerRecord(correct: boolean): RoundAnswer | null {
+    const idx = roundRecords.length;
+    if (mode === "matchup") {
+      return {
+        key: `matchup-${idx}-${matchupAtk}-${matchupDef.join("-")}`,
+        pokemon: null,
+        label: `${formatName(matchupAtk)} → ${matchupDef.map(formatName).join(" / ")}`,
+        correct,
+      };
+    }
+    const entry =
+      mode === "higher-lower" && challengerDetail
+        ? { name: challengerDetail.name, id: challengerDetail.id }
+        : target
+          ? { name: target.name, id: target.id }
+          : null;
+    if (!entry) return null;
+    return {
+      key: `pokemon-${idx}-${entry.id}`,
+      pokemon: entry,
+      label: formatName(entry.name),
+      correct,
+    };
+  }
+
   function recordResult(correct: boolean) {
+    const record = buildAnswerRecord(correct);
+    if (record) roundRecords = [...roundRecords, record];
     if (mode === "daily") {
       const nextResults: ("correct" | "wrong")[] = [
         ...dailyState.results,
@@ -474,6 +584,8 @@
         <div
           role="tablist"
           aria-label="Quiz mode"
+          bind:this={modeTabsRef}
+          data-scroll-fade="x"
           onkeydown={(e) =>
             tabListKeydown(
               e,
@@ -487,6 +599,7 @@
             <button
               type="button"
               role="tab"
+              data-mode={m.id}
               aria-selected={mode === m.id}
               tabindex={mode === m.id ? 0 : -1}
               onclick={() => switchMode(m.id)}
@@ -499,45 +612,72 @@
         </div>
 
         <div {...stylex.attrs(styles.controls)}>
-          {#if mode !== "daily" && mode !== "higher-lower"}
-            <select
-              data-branded
-              value={difficulty}
-              onchange={(e) => changeDifficulty(e.currentTarget.value)}
-              aria-label="Quiz difficulty"
-              {...stylex.attrs(shared.nativeSelect, styles.difficultySelect)}
-            >
-              {#if mode === "matchup"}
-                <option value="easy">Easy — Single types</option>
-                <option value="normal">Normal — Single & dual types</option>
-                <option value="hard">Hard — Dual types only</option>
-              {:else}
-                <option value="easy">Easy — Gen I–III + hints</option>
-                <option value="normal">Normal — All species + hints</option>
-                <option value="hard">Hard — All species, no hints</option>
+          {#if mode !== "daily"}
+            <div {...stylex.attrs(styles.roundSetup)}>
+              <span {...stylex.attrs(styles.roundSetupTitle)}>Round setup</span>
+              {#if mode !== "higher-lower"}
+                <label {...stylex.attrs(styles.field)}>
+                  <span {...stylex.attrs(styles.fieldLabel)}>Difficulty</span>
+                  <select
+                    data-branded
+                    value={difficulty}
+                    onchange={(e) => changeDifficulty(e.currentTarget.value)}
+                    aria-label="Quiz difficulty"
+                    {...stylex.attrs(
+                      shared.nativeSelect,
+                      styles.difficultySelect,
+                    )}
+                  >
+                    {#if mode === "matchup"}
+                      <option value="easy">Easy — Single types</option>
+                      <option value="normal"
+                        >Normal — Single & dual types</option
+                      >
+                      <option value="hard">Hard — Dual types only</option>
+                    {:else}
+                      <option value="easy">Easy — Gen I–III + hints</option>
+                      <option value="normal"
+                        >Normal — All species + hints</option
+                      >
+                      <option value="hard">Hard — All species, no hints</option>
+                    {/if}
+                  </select>
+                </label>
               {/if}
-            </select>
+              {#if mode !== "matchup"}
+                <label {...stylex.attrs(styles.field)}>
+                  <span {...stylex.attrs(styles.fieldLabel)}>Generation</span>
+                  <select
+                    data-branded
+                    bind:value={genFilter}
+                    onchange={changeGeneration}
+                    aria-label="Filter quiz generation"
+                    {...stylex.attrs(styles.genSelect)}
+                  >
+                    <option value="">All generations</option>
+                    {#each GEN_RANGES as g}
+                      <option value={g.label}
+                        >Gen {generationShortLabel(g.label)}</option
+                      >
+                    {/each}
+                  </select>
+                </label>
+              {/if}
+            </div>
           {/if}
-          {#if mode !== "daily" && mode !== "matchup"}
-            <select
-              data-branded
-              bind:value={genFilter}
-              onchange={() => newRound()}
-              aria-label="Filter quiz generation"
-              {...stylex.attrs(styles.genSelect)}
+          <div {...stylex.attrs(styles.hud)}>
+            <span {...stylex.attrs(styles.streak)}
+              >Streak:
+              <b {...stylex.attrs(styles.streakValue)}>{streak}</b></span
             >
-              <option value="">All generations</option>
-              {#each GEN_RANGES as g}
-                <option value={g.label}
-                  >Gen {generationShortLabel(g.label)}</option
-                >
-              {/each}
-            </select>
-          {/if}
-          <span {...stylex.attrs(styles.streak)}
-            >Streak: <b {...stylex.attrs(styles.streakValue)}>{streak}</b></span
-          >
-          <span {...stylex.attrs(styles.best)}>Best: {stats.best}</span>
+            <span {...stylex.attrs(styles.best)}>Best: {stats.best}</span>
+            {#if mode !== "daily"}
+              <span {...stylex.attrs(styles.roundProgress)}>
+                Question {Math.min(roundRecords.length + 1, ROUND_LENGTH)} of
+                {ROUND_LENGTH}
+              </span>
+            {/if}
+          </div>
         </div>
 
         {#if mode === "daily"}
@@ -565,39 +705,89 @@
         <div {...stylex.attrs(styles.loadingWrap)}>
           <Pokeball spinning />
         </div>
-      {:else if mode === "daily" && dailyState.completed}
-        <div {...stylex.attrs(styles.cryStage)}>
-          <h2 {...stylex.attrs(styles.answer)}>
-            Daily 5 Complete: {dailyState.results.filter((r) => r === "correct")
-              .length} / 5
+      {:else if showRecap}
+        <div {...stylex.attrs(styles.recap)}>
+          <h2 {...stylex.attrs(styles.recapTitle)}>
+            {mode === "daily" ? "Daily 5 complete" : "Round complete"}
           </h2>
-          <p {...stylex.attrs(styles.prompt)}>
-            Come back tomorrow for a new set of 5 Pokémon!
-          </p>
-          <button
-            type="button"
-            onclick={shareDaily}
-            {...stylex.attrs(styles.shareScoreBtn)}
-          >
-            <Icon
-              name={dailyCopyStatus === "copied" ? "check" : "link"}
-              size="xs"
-            />
-            <span
-              >{dailyCopyStatus === "copied"
-                ? "Copied score!"
-                : dailyCopyStatus === "failed"
-                  ? "Copy failed"
-                  : "Share score"}</span
+          <p {...stylex.attrs(styles.recapScore)}>
+            Score:
+            <strong {...stylex.attrs(styles.recapScoreValue)}
+              >{recapCorrect} / {recapTotal}</strong
             >
-          </button>
-          <span role="status" aria-live="polite" data-sr-only>
-            {dailyCopyStatus === "copied"
-              ? "Daily score copied to clipboard"
-              : dailyCopyStatus === "failed"
-                ? "Could not copy daily score"
-                : ""}
-          </span>
+          </p>
+          {#if recapMissed.length === 0}
+            <p {...stylex.attrs(styles.recapPerfect)}>
+              {mode === "daily"
+                ? "Perfect Daily 5 — every one correct!"
+                : "Perfect round — no Pokémon missed!"}
+            </p>
+          {:else}
+            <div {...stylex.attrs(styles.recapMissed)}>
+              <h3 {...stylex.attrs(styles.recapSubtitle)}>
+                Missed ({recapMissed.length})
+              </h3>
+              <ul {...stylex.attrs(styles.recapList)}>
+                {#each recapMissed as item (item.key)}
+                  <li {...stylex.attrs(styles.recapItem)}>
+                    {#if item.pokemon}
+                      <PokemonImage
+                        src={artworkUrl(item.pokemon.id)}
+                        id={item.pokemon.id}
+                        alt={item.label}
+                        sx={styles.recapSprite}
+                      />
+                      <span>{item.label}</span>
+                    {:else}
+                      <span {...stylex.attrs(styles.recapMatchupLabel)}
+                        >{item.label}</span
+                      >
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+          <div {...stylex.attrs(styles.recapActions)}>
+            {#if mode === "daily"}
+              <button
+                type="button"
+                onclick={shareDaily}
+                {...stylex.attrs(styles.shareScoreBtn)}
+              >
+                <Icon
+                  name={dailyCopyStatus === "copied" ? "check" : "link"}
+                  size="xs"
+                />
+                <span
+                  >{dailyCopyStatus === "copied"
+                    ? "Copied score!"
+                    : dailyCopyStatus === "failed"
+                      ? "Copy failed"
+                      : "Share score"}</span
+                >
+              </button>
+            {/if}
+            {#if mode !== "daily"}
+              <button
+                type="button"
+                onclick={playAgain}
+                {...stylex.attrs(styles.nextButton)}>Play again</button
+              >
+            {/if}
+          </div>
+          {#if mode === "daily"}
+            <p {...stylex.attrs(styles.recapNote)}>
+              Come back tomorrow for a new set of 5 Pokémon!
+            </p>
+            <span role="status" aria-live="polite" data-sr-only>
+              {dailyCopyStatus === "copied"
+                ? "Daily score copied to clipboard"
+                : dailyCopyStatus === "failed"
+                  ? "Could not copy daily score"
+                  : ""}
+            </span>
+          {/if}
         </div>
       {:else if mode === "higher-lower" && targetDetail && challengerDetail}
         <p {...stylex.attrs(styles.prompt)}>
@@ -643,8 +833,9 @@
             </p>
             <div {...stylex.attrs(styles.nextWrap)}>
               <button
-                onclick={() => newRound()}
-                {...stylex.attrs(styles.nextButton)}>Next Round (↵)</button
+                onclick={() => (roundDone ? finishRound() : newRound())}
+                {...stylex.attrs(styles.nextButton)}
+                >{roundDone ? "See recap (↵)" : "Next Round (↵)"}</button
               >
             </div>
           {:else}
@@ -661,9 +852,6 @@
               >
             </div>
           {/if}
-          <p {...stylex.attrs(styles.lifetime)}>
-            Lifetime: {stats.correct} correct across {stats.rounds} rounds
-          </p>
         </div>
       {:else if mode === "matchup"}
         <p {...stylex.attrs(styles.prompt)}>What is the type effectiveness?</p>
@@ -732,14 +920,12 @@
           {/if}
           <div {...stylex.attrs(styles.nextWrap)}>
             <button
-              onclick={() => newRound()}
-              {...stylex.attrs(styles.nextButton)}>Next Round (↵)</button
+              onclick={() => (roundDone ? finishRound() : newRound())}
+              {...stylex.attrs(styles.nextButton)}
+              >{roundDone ? "See recap (↵)" : "Next Round (↵)"}</button
             >
           </div>
         {/if}
-        <p {...stylex.attrs(styles.lifetime)}>
-          Lifetime: {stats.correct} correct across {stats.rounds} rounds
-        </p>
       {:else if target}
         {#if mode === "cry" && !revealed}
           <div {...stylex.attrs(styles.cryStage)}>
@@ -793,12 +979,14 @@
               </p>{/if}
             <div {...stylex.attrs(styles.nextWrap)}>
               <button
-                onclick={() => newRound(true)}
+                onclick={() => (roundDone ? finishRound() : newRound(true))}
                 {...stylex.attrs(styles.nextButton)}
               >
-                {mode === "daily"
-                  ? "Next Daily Pokémon (↵)"
-                  : "Next Pokémon (↵)"}
+                {roundDone
+                  ? "See recap (↵)"
+                  : mode === "daily"
+                    ? "Next Daily Pokémon (↵)"
+                    : "Next Pokémon (↵)"}
               </button>
             </div>
           {:else}
@@ -861,11 +1049,15 @@
               >Skip</button
             >
           {/if}
-          <p {...stylex.attrs(styles.lifetime)}>
-            Lifetime: {stats.correct} correct across {stats.rounds} rounds
-          </p>
         </div>
       {/if}
+
+      <details {...stylex.attrs(styles.statsDetails)}>
+        <summary {...stylex.attrs(styles.statsSummary)}>Stats</summary>
+        <p {...stylex.attrs(styles.lifetime)}>
+          Lifetime: {stats.correct} correct across {stats.rounds} rounds
+        </p>
+      </details>
     </div>
   {/if}
 </div>

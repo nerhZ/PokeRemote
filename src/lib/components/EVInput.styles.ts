@@ -18,7 +18,7 @@ export const styles = stylex.create({
     gap: "0.5rem",
   },
   label: {
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 700,
     letterSpacing: "0.05em",
     color: tokens.tx40,
@@ -28,7 +28,7 @@ export const styles = stylex.create({
     display: "flex",
     alignItems: "center",
     gap: "0.25rem",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     color: tokens.tx40,
   },
   ivInput: {
@@ -41,14 +41,14 @@ export const styles = stylex.create({
     paddingInline: "0.375rem",
     paddingBlock: "0.125rem",
     textAlign: "right",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     outlineStyle: "none",
     ":focus": {
       borderColor: `color-mix(in srgb, ${tokens.accent} 50%, transparent)`,
     },
   },
   warning: {
-    fontSize: "10px",
+    fontSize: "0.75rem",
     color: tokens.pokemonRed,
   },
   presetRow: {
@@ -66,12 +66,12 @@ export const styles = stylex.create({
     backgroundColor: tokens.surf5,
     paddingInline: "0.4rem",
     paddingBlock: "0.15rem",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 600,
     color: tokens.tx70,
     ":hover": {
       borderColor: tokens.accent,
-      color: tokens.accent,
+      color: tokens.accentText,
     },
   },
   grid: {
@@ -85,7 +85,7 @@ export const styles = stylex.create({
     gap: "0.125rem",
   },
   statLabel: {
-    fontSize: "9px",
+    fontSize: "0.6875rem",
     fontWeight: 700,
     color: tokens.tx40,
   },
@@ -99,7 +99,7 @@ export const styles = stylex.create({
     paddingInline: "0.25rem",
     paddingBlock: "0.25rem",
     textAlign: "center",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     outlineStyle: "none",
     ":focus": {
       borderColor: `color-mix(in srgb, ${tokens.accent} 50%, transparent)`,

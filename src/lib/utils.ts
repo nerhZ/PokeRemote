@@ -34,6 +34,22 @@ export async function flashCopy(
   setTimeout(() => set("idle"), ms);
 }
 
+/** True on Apple platforms where the command key is the conventional modifier. */
+function isApplePlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const platform = (
+    navigator as Navigator & { userAgentData?: { platform?: string } }
+  ).userAgentData?.platform;
+  return /mac|iphone|ipad|ipod/i.test(
+    `${platform ?? ""} ${navigator.platform}`,
+  );
+}
+
+/** The visual label for the primary shortcut modifier, e.g. "⌘" or "Ctrl". */
+export function modKeyLabel(): string {
+  return isApplePlatform() ? "⌘" : "Ctrl";
+}
+
 /**
  * ArrowLeft / ArrowRight / Home / End keyboard navigation for a `role="tablist"`,
  * moving both selection and focus to the next `[role="tab"]`.

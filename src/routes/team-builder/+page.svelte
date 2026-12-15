@@ -34,6 +34,7 @@
   import {
     saveTeam,
     deleteSavedTeam,
+    replaceSavedTeams,
     getSavedTeams,
     zeroEvs,
     evTotal,
@@ -52,12 +53,13 @@
   import EVInput from "#lib/components/EVInput.svelte";
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
-  import EmptyState from "#lib/components/EmptyState.svelte";
   import ClearButton from "#lib/components/ClearButton.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import { quickInspector } from "#lib/inspector.svelte.js";
+  import { teamDock } from "#lib/team-dock.svelte.js";
+  import { toast } from "#lib/toast.svelte.js";
   import { clamp, flashCopy, type CopyStatus } from "#lib/utils.js";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../lib/styles/dynamic.stylex";
@@ -96,12 +98,42 @@
   let importLoading = $state(false);
   let showdownStatus = $state<CopyStatus>("idle");
   let previewLevel = $state(50);
+  let dockSyncEnabled = $state(false);
+  let clearSnapshot = $state<{
+    team: PokemonDetail[];
+    sets: TeamSet[];
+    teamName: string;
+  } | null>(null);
+  let importTextarea = $state<HTMLTextAreaElement | null>(null);
+  let searchPanelEl = $state<HTMLElement | null>(null);
+
+  function focusTeamSearch() {
+    const input = searchPanelEl?.querySelector<HTMLInputElement>("input");
+    searchPanelEl?.scrollIntoView({ block: "center", behavior: "smooth" });
+    input?.focus({ preventScroll: true });
+  }
+
+  const SAMPLE_TEAM = [
+    "garchomp",
+    "dragapult",
+    "corviknight",
+    "gholdengo",
+    "blissey",
+    "gyarados",
+  ];
 
   const sync = pageUrlSync("/team-builder");
 
   onMount(async () => {
     saved = getSavedTeams();
     allNames = (await getAutocompleteList()).results;
+    // The Team Tray is the shared working roster: arriving here without an
+    // explicit shared team should open whatever is currently in the tray.
+    const urlHasTeam = !!page.url.searchParams.get("p");
+    if (!urlHasTeam && teamDock.members.length > 0 && team.length === 0) {
+      await loadTeamNames(teamDock.members.slice(0, 6).map((m) => m.name));
+    }
+    if (!urlHasTeam) dockSyncEnabled = true;
   });
 
   function initSet(): TeamSet {
@@ -122,6 +154,12 @@
   }
 
   function clearState() {
+    if (team.length === 0) return;
+    clearSnapshot = {
+      team: [...team],
+      sets: sets.map((s) => ({ ...s, moves: [...s.moves], evs: { ...s.evs } })),
+      teamName,
+    };
     sync.clear();
     team = [];
     sets = [];
@@ -130,6 +168,82 @@
     teamName = "My Team";
     evWarning = "";
     slotError = "";
+    teamDock.clear();
+    toast.show("Team cleared.", {
+      actionLabel: "Undo",
+      onAction: restoreClearedTeam,
+    });
+  }
+
+  function restoreClearedTeam() {
+    const previous = clearSnapshot;
+    if (!previous) return;
+    clearSnapshot = null;
+    team = previous.team;
+    sets = previous.sets;
+    teamName = previous.teamName;
+    dockSyncEnabled = true;
+    syncUrl();
+  }
+
+  async function loadTeamNames(names: string[]) {
+    if (loadingTeam) return;
+    loadingTeam = true;
+    editingIndex = null;
+    slotError = "";
+    team = [];
+    sets = [];
+    teamName = "My Team";
+    try {
+      // Fetch the starter roster in parallel — metadata is loaded on demand
+      // when a slot is opened for editing.
+      const details = await Promise.all(
+        names.slice(0, 6).map(async (name) => {
+          try {
+            return await getPokemonDetail(name);
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const seen = new Set<number>();
+      team = details.filter((d): d is PokemonDetail => {
+        if (!d || seen.has(d.id)) return false;
+        seen.add(d.id);
+        return true;
+      });
+      sets = team.map(() => initSet());
+    } finally {
+      loadingTeam = false;
+    }
+    syncUrl();
+  }
+
+  function startSampleTeam() {
+    void loadTeamNames(SAMPLE_TEAM);
+  }
+
+  function surpriseTeam() {
+    if (allNames.length < 2) {
+      startSampleTeam();
+      return;
+    }
+    const pool = [...allNames];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    void loadTeamNames(pool.slice(0, 6).map((p) => p.name));
+  }
+
+  async function toggleImport() {
+    showImport = !showImport;
+    importError = "";
+    if (showImport) {
+      await tick();
+      importTextarea?.scrollIntoView({ block: "nearest" });
+      importTextarea?.focus({ preventScroll: true });
+    }
   }
 
   function setEv(stat: keyof EvSpread, val: number) {
@@ -258,7 +372,14 @@
   }
 
   function removeSavedTeam(name: string) {
+    const previous = saved.map((t) => ({ ...t }));
     saved = deleteSavedTeam(name);
+    toast.show(`Deleted saved team “${name}”.`, {
+      actionLabel: "Undo",
+      onAction: () => {
+        saved = replaceSavedTeams(previous);
+      },
+    });
   }
 
   function calcUrlForSlot(i: number): string {
@@ -282,7 +403,10 @@
 
   async function loadTeamFromUrl() {
     const p = page.url.searchParams.get("p");
-    if (!p) return;
+    if (!p) {
+      dockSyncEnabled = true;
+      return;
+    }
     const names = p.split(",").filter(Boolean).slice(0, 6);
     const currentNames = new Set(team.map((t) => t.name));
     const rawSets = page.url.searchParams.get("s");
@@ -291,7 +415,10 @@
       // still needs applying (a shared link whose movesets differ); when the
       // encoded sets match - e.g. after our own syncUrl() - there's nothing
       // to load.
-      if (!rawSets || rawSets === encodeSets()) return;
+      if (!rawSets || rawSets === encodeSets()) {
+        dockSyncEnabled = true;
+        return;
+      }
     }
     const decoded = rawSets ? decodeSets(rawSets) : [];
     loadingTeam = true;
@@ -313,6 +440,7 @@
       }
     } finally {
       loadingTeam = false;
+      dockSyncEnabled = true;
     }
   }
 
@@ -323,6 +451,17 @@
     if (url === lastTeamUrl) return;
     lastTeamUrl = url;
     loadTeamFromUrl();
+  });
+
+  // Keep the shared Team Tray in lockstep with the builder's working roster.
+  $effect(() => {
+    const snapshot = team.map((p) => ({
+      id: p.id,
+      name: p.name,
+      types: [...p.types],
+    }));
+    if (!dockSyncEnabled || loadingTeam) return;
+    teamDock.replace(snapshot);
   });
 
   function encodeSets() {
@@ -429,7 +568,12 @@
     syncUrl();
     const url = new URL(resolve("team-builder"), window.location.origin);
     for (const [key, value] of buildParams()) url.searchParams.set(key, value);
-    void flashCopy(url.toString(), (s) => (copyStatus = s));
+    void flashCopy(url.toString(), (s) => {
+      copyStatus = s;
+      if (s === "copied")
+        toast.show("Team saved. Share link copied to clipboard.");
+      else if (s === "failed") toast.show("Could not copy the share link.");
+    });
   }
 
   /** Pokémon Showdown team text built from the current team + sets. */
@@ -447,7 +591,11 @@
         });
       })
       .join("\n\n");
-    void flashCopy(text, (s) => (showdownStatus = s));
+    void flashCopy(text, (s) => {
+      showdownStatus = s;
+      if (s === "copied") toast.show("Showdown team copied to clipboard.");
+      else if (s === "failed") toast.show("Could not copy the Showdown team.");
+    });
   }
 
   /**
@@ -601,6 +749,67 @@
     return out;
   });
 
+  type CoachFinding = {
+    tone: "weak" | "good" | "info";
+    text: string;
+  };
+
+  /** Short plain-language readout of the most actionable team facts. */
+  let coachFindings = $derived.by<CoachFinding[]>(() => {
+    const out: CoachFinding[] = [];
+    for (const t of ALL_TYPES) {
+      const count = coverageDetails[t].weak.length;
+      if (count >= 2 && out.filter((f) => f.tone === "weak").length < 3) {
+        out.push({
+          tone: "weak",
+          text: `${count} Pokémon are weak to ${formatName(t)}`,
+        });
+      }
+    }
+    if (teamHasMoves) {
+      if (teamBlind.length > 0) {
+        const shown = teamBlind.slice(0, 4).map(formatName).join(", ");
+        out.push({
+          tone: "weak",
+          text: `No super-effective move vs ${shown}${teamBlind.length > 4 ? ` +${teamBlind.length - 4} more` : ""}`,
+        });
+      } else {
+        out.push({
+          tone: "good",
+          text: "Your chosen moves hit every type super effectively.",
+        });
+      }
+      if (moveSplit.total > 0) {
+        const physPct = Math.round(
+          (moveSplit.physical / moveSplit.total) * 100,
+        );
+        if (physPct >= 75 || physPct <= 25) {
+          out.push({
+            tone: "info",
+            text: `Attack split is ${physPct}% physical / ${100 - physPct}% special and status — consider mixing damage types.`,
+          });
+        } else {
+          out.push({
+            tone: "good",
+            text: `Healthy move mix: ${physPct}% physical, ${Math.round((moveSplit.special / moveSplit.total) * 100)}% special.`,
+          });
+        }
+      }
+    } else if (team.length >= 2) {
+      out.push({
+        tone: "info",
+        text: "Add moves to your sets to reveal offensive gaps and blind spots.",
+      });
+    }
+    if (team.length > 0 && team.length < 6) {
+      out.push({
+        tone: "info",
+        text: `${6 - team.length} slot${team.length === 5 ? "" : "s"} still open.`,
+      });
+    }
+    return out;
+  });
+
   /** Types that resist or are immune to the most of the team's shared weaknesses. */
   let suggestedTypes = $derived.by(() => {
     if (teamWeak.length === 0) return [];
@@ -727,14 +936,67 @@
       <div>
         <h1 {...stylex.attrs(shared.toolHeroTitle)}>Team Builder</h1>
         <p {...stylex.attrs(shared.toolHeroText)}>
-          Six slots, movesets, share with competitive setups.
+          Build a six-Pokémon team with movesets, save it, and share it. Your
+          roster stays in sync with the Team Tray.
         </p>
       </div>
-      <ClearButton onclick={clearState} />
     </div>
   </div>
 
-  <div {...stylex.attrs(shared.panel, styles.searchPanel)}>
+  <div {...stylex.attrs(shared.panel, styles.teamToolbar)}>
+    <input
+      bind:value={teamName}
+      aria-label="Team name"
+      {...stylex.attrs(styles.teamNameInput)}
+      placeholder="Team name"
+    />
+    <div {...stylex.attrs(styles.toolbarActions)}>
+      <button
+        type="button"
+        onclick={exportTeam}
+        disabled={team.length === 0}
+        {...stylex.attrs(styles.accentButton, styles.shareButton)}
+        >{copyStatus === "copied"
+          ? "Link copied!"
+          : copyStatus === "failed"
+            ? "Copy failed"
+            : "Save & share"}</button
+      >
+      <button
+        type="button"
+        onclick={exportShowdown}
+        disabled={team.length === 0}
+        {...stylex.attrs(styles.secondaryButton)}
+        >{showdownStatus === "copied"
+          ? "Copied!"
+          : showdownStatus === "failed"
+            ? "Copy failed"
+            : "Export Showdown"}</button
+      >
+      <button
+        type="button"
+        onclick={toggleImport}
+        aria-expanded={showImport}
+        {...stylex.attrs(styles.secondaryButton)}
+        >{showImport ? "Close import" : "Import from Showdown"}</button
+      >
+      <ClearButton onclick={clearState} />
+    </div>
+    <span role="status" aria-live="polite" data-sr-only>
+      {copyStatus === "copied"
+        ? "Team share link copied to clipboard"
+        : showdownStatus === "copied"
+          ? "Showdown team copied to clipboard"
+          : copyStatus === "failed" || showdownStatus === "failed"
+            ? "Could not copy to clipboard"
+            : ""}
+    </span>
+  </div>
+
+  <div
+    bind:this={searchPanelEl}
+    {...stylex.attrs(shared.panel, styles.searchPanel)}
+  >
     <PokemonSearch
       bind:value={search}
       options={allNames.filter((n) => !team.some((t) => t.id === n.id))}
@@ -751,17 +1013,10 @@
       >
         {slotError}
       </p>{/if}
-    <button
-      onclick={() => {
-        showImport = !showImport;
-        importError = "";
-      }}
-      {...stylex.attrs(styles.secondaryButton, styles.importToggle)}
-      >{showImport ? "Close import" : "Import from Showdown ⤒"}</button
-    >
     {#if showImport}
       <div {...stylex.attrs(styles.stack2, styles.importArea)}>
         <textarea
+          bind:this={importTextarea}
           bind:value={importText}
           rows={6}
           aria-label="Paste a Pokémon Showdown team"
@@ -874,7 +1129,8 @@
         </div>
       {:else}
         <div {...stylex.attrs(styles.emptySlot)}>
-          Slot {i + 1}
+          <span {...stylex.attrs(styles.emptySlotLabel)}>Slot {i + 1}</span>
+          <span {...stylex.attrs(styles.emptySlotHint)}>Open</span>
         </div>
       {/if}
     {/each}
@@ -1086,14 +1342,44 @@
   {/if}
 
   {#if team.length === 0}
-    <EmptyState
-      title="Build your team"
-      subtitle="Add up to 6 Pokémon, click a card to configure movesets, and export a share link."
-    />
+    <div {...stylex.attrs(shared.panel, styles.starterPanel)}>
+      <h2 {...stylex.attrs(styles.panelTitle)}>Build your team</h2>
+      <p {...stylex.attrs(styles.starterText)}>
+        Add up to six Pokémon, then click any filled slot to configure moves,
+        ability, nature, item, and EVs. Need a head start? Pick a starting
+        point:
+      </p>
+      <div {...stylex.attrs(styles.starterActions)}>
+        <button
+          type="button"
+          onclick={startSampleTeam}
+          {...stylex.attrs(styles.accentButton)}>Try a sample team</button
+        >
+        <button
+          type="button"
+          onclick={surpriseTeam}
+          {...stylex.attrs(styles.secondaryButton)}>Surprise me</button
+        >
+        <button
+          type="button"
+          onclick={toggleImport}
+          {...stylex.attrs(styles.secondaryButton)}>Paste Showdown</button
+        >
+        <button
+          type="button"
+          onclick={focusTeamSearch}
+          {...stylex.attrs(styles.secondaryButton)}>Add from Pokédex</button
+        >
+      </div>
+    </div>
   {:else}
     <div {...stylex.attrs(styles.coverageGrid)}>
       <div {...stylex.attrs(shared.panel)}>
         <h2 {...stylex.attrs(styles.panelTitle)}>Type Heat Map</h2>
+        <p {...stylex.attrs(styles.heatLegend)}>
+          How each type attacks your team. Hover or focus a cell for the
+          breakdown.
+        </p>
         <div {...stylex.attrs(styles.heatGrid)}>
           {#each ALL_TYPES as t}
             {@const c = coverage[t]}
@@ -1160,14 +1446,15 @@
                       dynamic.color(TYPE_COLORS[t]),
                     )}>{t}</span
                   >
-                  <span {...stylex.attrs(styles.opacity60)}>
-                    {#if detail.immune.length > 0}
-                      {detail.immune.length} Imm{#if detail.weak.length}
-                        · {detail.weak.length}W{/if}
-                    {:else if detail.weak.length || detail.resist.length}
-                      {detail.weak.length}W · {detail.resist.length}R
+                  <span {...stylex.attrs(styles.heatStatus)}>
+                    {#if detail.weak.length > 0}
+                      {detail.weak.length} weak
+                    {:else if detail.immune.length > 0}
+                      {detail.immune.length} immune
+                    {:else if detail.resist.length > 0}
+                      {detail.resist.length} resist
                     {:else}
-                      OK
+                      Neutral
                     {/if}
                   </span>
                 </div>
@@ -1196,6 +1483,27 @@
             </div>
           </div>
         {/each}
+        {#if coachFindings.length > 0}
+          <div {...stylex.attrs(styles.coachBox)}>
+            <div {...stylex.attrs(styles.gapTitle)}>Coach’s notes</div>
+            <ul {...stylex.attrs(styles.coachList)}>
+              {#each coachFindings as finding}
+                <li
+                  {...stylex.attrs(
+                    styles.coachItem,
+                    finding.tone === "weak"
+                      ? styles.coachWeak
+                      : finding.tone === "good"
+                        ? styles.coachGood
+                        : styles.coachInfo,
+                  )}
+                >
+                  {finding.text}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
         {#if suggestedTypes.length > 0}
           <div {...stylex.attrs(styles.gapBox)}>
             <div {...stylex.attrs(styles.gapTitle)}>
@@ -1221,41 +1529,6 @@
             </div>
           </div>
         {/if}
-        <div {...stylex.attrs(styles.teamFooter)}>
-          <input
-            bind:value={teamName}
-            aria-label="Team name"
-            {...stylex.attrs(styles.teamNameInput)}
-            placeholder="Team name"
-          />
-          <button
-            onclick={exportTeam}
-            {...stylex.attrs(styles.accentButton, styles.shareButton)}
-            >{copyStatus === "copied"
-              ? "Link copied!"
-              : copyStatus === "failed"
-                ? "Copy failed"
-                : "Save & share"}</button
-          >
-          <button
-            onclick={exportShowdown}
-            {...stylex.attrs(styles.secondaryButton)}
-            >{showdownStatus === "copied"
-              ? "Copied!"
-              : showdownStatus === "failed"
-                ? "Copy failed"
-                : "Showdown ⤓"}</button
-          >
-          <span role="status" aria-live="polite" data-sr-only>
-            {copyStatus === "copied"
-              ? "Team share link copied to clipboard"
-              : showdownStatus === "copied"
-                ? "Showdown team copied to clipboard"
-                : copyStatus === "failed" || showdownStatus === "failed"
-                  ? "Could not copy to clipboard"
-                  : ""}
-          </span>
-        </div>
         {#if saved.length}
           <div>
             <h3 {...stylex.attrs(styles.savedTitle)}>
@@ -1387,9 +1660,14 @@
         {/if}
       </div>
     </div>
-    <div {...stylex.attrs(shared.panel, styles.summaryPanel)}>
-      <h2 {...stylex.attrs(styles.summaryTitle)}>Team Summary</h2>
-      <div {...stylex.attrs(styles.editorColumn)}>
+    <details {...stylex.attrs(shared.panel, styles.summaryPanel)}>
+      <summary {...stylex.attrs(styles.summaryTitle)}>
+        <span>Team Summary</span>
+        <span {...stylex.attrs(styles.summaryHint)}
+          >{team.length} Pokémon · click to expand</span
+        >
+      </summary>
+      <div {...stylex.attrs(styles.editorColumn, styles.summaryCardList)}>
         {#each team as p, i}
           {@const s = sets[i]}
           <div {...stylex.attrs(styles.summaryCard)}>
@@ -1509,6 +1787,6 @@
           </div>
         {/each}
       </div>
-    </div>
+    </details>
   {/if}
 </div>

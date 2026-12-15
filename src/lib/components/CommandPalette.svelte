@@ -77,14 +77,14 @@
       path: "/matchup",
       query: "?tab=compare",
       label: "Compare Pokémon",
-      meta: "1v1 Matchup",
+      meta: "Compare & Calc",
       icon: "compare",
     },
     {
       path: "/matchup",
       query: "?tab=calc",
       label: "Damage Calculator",
-      meta: "1v1 Matchup",
+      meta: "Compare & Calc",
       icon: "sword",
     },
     {
@@ -96,22 +96,22 @@
     {
       path: "/reference",
       query: "?tab=moves",
-      label: "Move Dex",
-      meta: "Reference Dex",
+      label: "Moves",
+      meta: "Moves, Abilities & Items",
       icon: "move",
     },
     {
       path: "/reference",
       query: "?tab=abilities",
-      label: "Ability Dex",
-      meta: "Reference Dex",
+      label: "Abilities",
+      meta: "Moves, Abilities & Items",
       icon: "ability",
     },
     {
       path: "/reference",
       query: "?tab=items",
-      label: "Item Dex",
-      meta: "Reference Dex",
+      label: "Items",
+      meta: "Moves, Abilities & Items",
       icon: "item",
     },
     { path: "/type-chart", label: "Type Chart", meta: "Dex", icon: "grid" },
@@ -303,7 +303,7 @@
         out.push(
           {
             id: `vs:compare:${pa.name}:${pb.name}`,
-            group: "1v1 Matchup",
+            group: "Compare & Calc",
             label: `Compare ${formatName(pa.name)} vs ${formatName(pb.name)}`,
             meta: "Side-by-side stats",
             icon: "compare",
@@ -316,7 +316,7 @@
           },
           {
             id: `vs:calc:${pa.name}:${pb.name}`,
-            group: "1v1 Matchup",
+            group: "Compare & Calc",
             label: `Damage Calc: ${formatName(pa.name)} → ${formatName(pb.name)}`,
             meta: "1v1 calculator",
             icon: "sword",
@@ -437,7 +437,7 @@
         id: `move:${m.name}`,
         group: "Moves",
         label: formatName(m.name),
-        meta: "Reference Dex",
+        meta: "Moves, Abilities & Items",
         icon: "move",
         run: () => {
           close();
@@ -459,7 +459,7 @@
         id: `ab:${a.name}`,
         group: "Abilities",
         label: formatName(a.name),
-        meta: "Reference Dex",
+        meta: "Moves, Abilities & Items",
         icon: "ability",
         run: () => {
           close();
@@ -482,7 +482,7 @@
         id: `item:${it.name}`,
         group: "Items",
         label: formatName(it.name),
-        meta: "Reference Dex",
+        meta: "Moves, Abilities & Items",
         icon: "item",
         run: () => {
           close();
@@ -549,7 +549,7 @@
         onkeydown={onKeydown}
         type="search"
         autofocus
-        placeholder="Jump to Pokémon, move, ability, item, tool, or action..."
+        placeholder="Search Pokémon, moves, abilities, items, tools, or actions..."
         aria-label="Search commands and dexes"
         {...stylex.attrs(styles.input)}
       />

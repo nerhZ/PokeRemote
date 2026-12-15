@@ -8,11 +8,11 @@ export const chipStyles = stylex.create({
     borderRadius: "9999px",
     borderWidth: 1,
     borderStyle: "solid",
-    paddingInline: "0.625rem",
-    paddingBlock: "0.25rem",
-    fontSize: "10px",
-    fontWeight: 700,
-    letterSpacing: "0.025em",
+    paddingInline: "0.65rem",
+    paddingBlock: "0.35rem",
+    fontSize: "0.75rem",
+    fontWeight: 650,
+    letterSpacing: "0.01em",
     textTransform: "uppercase",
     ":active": {
       scale: motion.pressScale,
@@ -30,9 +30,9 @@ export const chipStyles = stylex.create({
     cursor: "not-allowed",
   },
   idle: {
-    borderColor: tokens.bd10,
+    borderColor: tokens.bd20,
     backgroundColor: tokens.surf5,
-    color: tokens.tx55,
+    color: tokens.label,
   },
   inverted: {
     borderColor: tokens.btnBg,
@@ -50,11 +50,11 @@ export const chipStyles = stylex.create({
   countBadge: {
     backgroundColor: "#1a1a1a",
     color: "#fff",
-    marginLeft: "0.25rem",
+    marginLeft: "0.3rem",
     borderRadius: "9999px",
     paddingInline: "0.375rem",
     paddingBlock: "0.125rem",
-    fontSize: "8px",
+    fontSize: "0.625rem",
   },
   countBadgeActive: {
     backgroundColor: "#000",

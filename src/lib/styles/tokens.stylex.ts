@@ -23,7 +23,13 @@ export const tokens = stylex.defineVars({
     "radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px)",
 
   // Signature Pokédex Crimson + Telemetry Palette
-  accent: "#e63946",
+  // Deep enough that white button text stays above 4.5:1.
+  accent: "#d62839",
+  // Crimson that stays legible as *text* on dark surfaces (≥ 4.5:1).
+  accentText: "#ff7a85",
+  // Small labels and metadata that must meet AA on every surface.
+  label: "rgba(236, 238, 242, 0.68)",
+  labelMuted: "rgba(236, 238, 242, 0.6)",
   pokemonRed: "#ef4444",
   pokemonBlue: "#3b82f6",
   pokemonYellow: "#f59e0b",
@@ -43,11 +49,11 @@ export const tokens = stylex.defineVars({
   tx60: "rgba(236, 238, 242, 0.62)",
   tx55: "rgba(236, 238, 242, 0.56)",
   tx50: "rgba(236, 238, 242, 0.5)",
-  tx45: "rgba(236, 238, 242, 0.45)",
-  tx40: "rgba(236, 238, 242, 0.4)",
-  tx30: "rgba(236, 238, 242, 0.3)",
-  tx25: "rgba(236, 238, 242, 0.25)",
-  tx20: "rgba(236, 238, 242, 0.2)",
+  tx45: "rgba(236, 238, 242, 0.64)",
+  tx40: "rgba(236, 238, 242, 0.6)",
+  tx30: "rgba(236, 238, 242, 0.46)",
+  tx25: "rgba(236, 238, 242, 0.4)",
+  tx20: "rgba(236, 238, 242, 0.34)",
   txNavy: "#0e0f12",
 
   surf2: "rgba(255, 255, 255, 0.025)",

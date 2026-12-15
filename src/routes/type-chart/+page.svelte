@@ -101,9 +101,24 @@
   let dualTypes = $derived(
     [dualType1, dualType2].filter((t, i, arr) => t && arr.indexOf(t) === i),
   );
-  let dualEff = $derived(
-    dualTypes.length > 0 ? computeTypeEffectiveness(dualTypes) : null,
-  );
+
+  let defenderSummary = $derived.by(() => {
+    let types: string[] = [];
+    let source: "selected" | "pinned" | null = null;
+    if (barMode === "defender" && dualTypes.length > 0) {
+      types = dualTypes;
+      source = "selected";
+    } else if (pinnedCol) {
+      types = [pinnedCol];
+      source = "pinned";
+    }
+    if (types.length === 0) return null;
+    return {
+      types,
+      source,
+      eff: computeTypeEffectiveness(types),
+    };
+  });
 
   let coverageSummary = $derived.by(() => {
     if (barMode !== "coverage" || coverageTypes.length === 0) return null;
@@ -291,55 +306,7 @@
       >
     {/if}
 
-    {#if barMode === "defender" && dualEff}
-      <div {...stylex.attrs(styles.dualSummary)}>
-        {#if dualEff.four_x_weak.length}
-          <span {...stylex.attrs(styles.dualGroup)}>
-            <span {...stylex.attrs(styles.dualMult, styles.dualWeak)}>4×</span>
-            {#each dualEff.four_x_weak as t}<TypeBadge
-                type={t}
-                size="xs"
-              />{/each}
-          </span>
-        {/if}
-        {#if dualEff.two_x_weak.length}
-          <span {...stylex.attrs(styles.dualGroup)}>
-            <span {...stylex.attrs(styles.dualMult, styles.dualWeak)}>2×</span>
-            {#each dualEff.two_x_weak as t}<TypeBadge
-                type={t}
-                size="xs"
-              />{/each}
-          </span>
-        {/if}
-        {#if dualEff.half_resist.length}
-          <span {...stylex.attrs(styles.dualGroup)}>
-            <span {...stylex.attrs(styles.dualMult, styles.dualResist)}>½×</span
-            >
-            {#each dualEff.half_resist as t}<TypeBadge
-                type={t}
-                size="xs"
-              />{/each}
-          </span>
-        {/if}
-        {#if dualEff.quarter_resist.length}
-          <span {...stylex.attrs(styles.dualGroup)}>
-            <span {...stylex.attrs(styles.dualMult, styles.dualResist)}>¼×</span
-            >
-            {#each dualEff.quarter_resist as t}<TypeBadge
-                type={t}
-                size="xs"
-              />{/each}
-          </span>
-        {/if}
-        {#if dualEff.immune.length}
-          <span {...stylex.attrs(styles.dualGroup)}>
-            <span {...stylex.attrs(styles.dualMult, styles.dualImmune)}>0×</span
-            >
-            {#each dualEff.immune as t}<TypeBadge type={t} size="xs" />{/each}
-          </span>
-        {/if}
-      </div>
-    {:else if barMode === "coverage" && coverageSummary}
+    {#if barMode === "coverage" && coverageSummary}
       <div {...stylex.attrs(styles.dualSummary)}>
         <span {...stylex.attrs(styles.dualGroup)}>
           <span {...stylex.attrs(styles.dualMult, styles.dualResist)}
@@ -381,6 +348,126 @@
       </div>
     {/if}
   </div>
+
+  {#if defenderSummary}
+    {@const eff = defenderSummary.eff}
+    <section {...stylex.attrs(styles.defSummary)} aria-label="Defender summary">
+      <div {...stylex.attrs(styles.defSummaryHead)}>
+        <h2 {...stylex.attrs(styles.defSummaryTitle)}>Defender summary</h2>
+        <div {...stylex.attrs(styles.defSummaryTypes)}>
+          {#each defenderSummary.types as t}
+            <TypeBadge type={t} size="sm" />
+          {/each}
+          {#if defenderSummary.source === "pinned"}
+            <span {...stylex.attrs(styles.defSummarySource)}>Pinned column</span
+            >
+          {/if}
+        </div>
+      </div>
+      <div {...stylex.attrs(styles.defGroups)}>
+        <div {...stylex.attrs(styles.defGroup)}>
+          <div {...stylex.attrs(styles.defGroupHead)}>
+            <span {...stylex.attrs(styles.defGroupTitle)}>Weaknesses</span>
+            <span {...stylex.attrs(styles.defCount)}
+              >{eff.four_x_weak.length + eff.two_x_weak.length}</span
+            >
+          </div>
+          {#if eff.four_x_weak.length > 0 || eff.two_x_weak.length > 0}
+            <div {...stylex.attrs(styles.defRows)}>
+              {#if eff.four_x_weak.length > 0}
+                <div {...stylex.attrs(styles.defRow)}>
+                  <span {...stylex.attrs(styles.defMult, styles.dualWeak)}
+                    >4×</span
+                  >
+                  <div {...stylex.attrs(styles.defBadges)}>
+                    {#each eff.four_x_weak as t}
+                      <TypeBadge type={t} size="xs" />
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+              {#if eff.two_x_weak.length > 0}
+                <div {...stylex.attrs(styles.defRow)}>
+                  <span {...stylex.attrs(styles.defMult, styles.dualWeak)}
+                    >2×</span
+                  >
+                  <div {...stylex.attrs(styles.defBadges)}>
+                    {#each eff.two_x_weak as t}
+                      <TypeBadge type={t} size="xs" />
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {:else}
+            <span {...stylex.attrs(styles.defNone)}>None</span>
+          {/if}
+        </div>
+
+        <div {...stylex.attrs(styles.defGroup)}>
+          <div {...stylex.attrs(styles.defGroupHead)}>
+            <span {...stylex.attrs(styles.defGroupTitle)}>Resists</span>
+            <span {...stylex.attrs(styles.defCount)}
+              >{eff.half_resist.length + eff.quarter_resist.length}</span
+            >
+          </div>
+          {#if eff.half_resist.length > 0 || eff.quarter_resist.length > 0}
+            <div {...stylex.attrs(styles.defRows)}>
+              {#if eff.half_resist.length > 0}
+                <div {...stylex.attrs(styles.defRow)}>
+                  <span {...stylex.attrs(styles.defMult, styles.dualResist)}
+                    >½×</span
+                  >
+                  <div {...stylex.attrs(styles.defBadges)}>
+                    {#each eff.half_resist as t}
+                      <TypeBadge type={t} size="xs" />
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+              {#if eff.quarter_resist.length > 0}
+                <div {...stylex.attrs(styles.defRow)}>
+                  <span {...stylex.attrs(styles.defMult, styles.dualResist)}
+                    >¼×</span
+                  >
+                  <div {...stylex.attrs(styles.defBadges)}>
+                    {#each eff.quarter_resist as t}
+                      <TypeBadge type={t} size="xs" />
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {:else}
+            <span {...stylex.attrs(styles.defNone)}>None</span>
+          {/if}
+        </div>
+
+        <div {...stylex.attrs(styles.defGroup)}>
+          <div {...stylex.attrs(styles.defGroupHead)}>
+            <span {...stylex.attrs(styles.defGroupTitle)}>Immunities</span>
+            <span {...stylex.attrs(styles.defCount)}>{eff.immune.length}</span>
+          </div>
+          {#if eff.immune.length > 0}
+            <div {...stylex.attrs(styles.defRows)}>
+              <div {...stylex.attrs(styles.defRow)}>
+                <span {...stylex.attrs(styles.defMult, styles.dualImmune)}
+                  >0×</span
+                >
+                <div {...stylex.attrs(styles.defBadges)}>
+                  {#each eff.immune as t}
+                    <TypeBadge type={t} size="xs" />
+                  {/each}
+                </div>
+              </div>
+            </div>
+          {:else}
+            <span {...stylex.attrs(styles.defNone)}>None</span>
+          {/if}
+        </div>
+      </div>
+    </section>
+  {/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_static_element_interactions -->
   <div

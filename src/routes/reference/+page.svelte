@@ -38,15 +38,17 @@
 </script>
 
 <svelte:head>
-  <title>{tabTitle} — Reference Dex — PokéRemote</title>
+  <title>{tabTitle} — Moves, Abilities &amp; Items — PokéRemote</title>
 </svelte:head>
 
 <div {...stylex.attrs(shared.toolShell)}>
   <div {...stylex.attrs(shared.toolHero)}>
-    <h1 {...stylex.attrs(shared.toolHeroTitle)}>Reference Dex</h1>
+    <h1 {...stylex.attrs(shared.toolHeroTitle)}>
+      Moves, Abilities &amp; Items
+    </h1>
     <p {...stylex.attrs(shared.toolHeroText)}>
-      Searchable Moves, Abilities, and Items in one place — jump straight to a
-      tab or inspect learners in-place.
+      Search and browse every move, ability, and item — filter the list, check
+      battle stats, and inspect which Pokémon learn or use them.
     </p>
   </div>
 
@@ -54,6 +56,7 @@
   <div
     role="tablist"
     aria-label="Reference database section"
+    data-scroll-fade="x"
     onkeydown={(e) =>
       tabListKeydown(
         e,

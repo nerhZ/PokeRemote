@@ -128,11 +128,11 @@ export const styles = stylex.create({
   optionMeta: {
     marginLeft: "auto",
     flexShrink: 0,
-    fontSize: "10px",
+    fontSize: "0.75rem",
     color: tokens.tx30,
   },
   optionHint: {
-    fontSize: "10px",
+    fontSize: "0.75rem",
     lineHeight: "1.25",
     color: tokens.tx30,
   },

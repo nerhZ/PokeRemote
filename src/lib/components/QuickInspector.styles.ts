@@ -150,7 +150,7 @@ export const styles = stylex.create({
   miniBtnActive: {
     borderColor: tokens.accent,
     backgroundColor: `color-mix(in srgb, ${tokens.accent} 18%, transparent)`,
-    color: tokens.accent,
+    color: tokens.accentText,
   },
   typeRow: {
     display: "flex",
@@ -185,7 +185,7 @@ export const styles = stylex.create({
   },
   telemetryLabel: {
     fontFamily: tokens.fontMono,
-    fontSize: "9px",
+    fontSize: "0.6875rem",
     textTransform: "uppercase",
     letterSpacing: "0.06em",
     color: tokens.muted,
@@ -202,7 +202,7 @@ export const styles = stylex.create({
   sectionTitle: {
     marginBottom: "0.625rem",
     fontFamily: tokens.fontMono,
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 800,
     letterSpacing: "0.08em",
     textTransform: "uppercase",
@@ -221,7 +221,7 @@ export const styles = stylex.create({
   abilityHidden: {
     marginLeft: "0.35rem",
     fontFamily: tokens.fontMono,
-    fontSize: "9px",
+    fontSize: "0.6875rem",
     color: tokens.muted,
     textTransform: "uppercase",
   },
@@ -290,7 +290,7 @@ export const styles = stylex.create({
   },
   prevLabel: {
     fontFamily: tokens.fontMono,
-    fontSize: "11px",
+    fontSize: "0.75rem",
     fontWeight: 700,
     color: tokens.muted,
     overflow: "hidden",
@@ -313,9 +313,9 @@ export const styles = stylex.create({
     backgroundColor: tokens.surface2,
     paddingInline: "0.5rem",
     paddingBlock: "0.2rem",
-    fontSize: "11px",
+    fontSize: "0.75rem",
     fontWeight: 700,
-    color: tokens.accent,
+    color: tokens.accentText,
     textDecorationLine: "none",
     ":hover": {
       borderColor: tokens.accent,

@@ -71,12 +71,12 @@ export const styles = stylex.create({
   conditionText: {
     maxWidth: "5.5rem",
     textAlign: "center",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     lineHeight: 1.25,
     color: tokens.tx40,
   },
   conditionLink: {
-    color: tokens.accent,
+    color: tokens.accentText,
     textDecorationLine: "none",
     ":hover": {
       textDecorationLine: "underline",

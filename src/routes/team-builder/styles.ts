@@ -9,6 +9,20 @@ export const styles = stylex.create({
     justifyContent: "space-between",
     gap: "1rem",
   },
+  teamToolbar: {
+    marginBottom: "1rem",
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "0.6rem",
+    padding: "0.85rem",
+  },
+  toolbarActions: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: "0.45rem",
+  },
   searchPanel: {
     marginBottom: "1.5rem",
     maxWidth: "36rem",
@@ -16,6 +30,24 @@ export const styles = stylex.create({
     "@media (min-width: 48rem)": {
       padding: "1rem",
     },
+  },
+  starterPanel: {
+    marginBottom: "1.5rem",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.5rem",
+  },
+  starterText: {
+    maxWidth: "44rem",
+    fontSize: "0.9375rem",
+    lineHeight: "1.5rem",
+    color: tokens.label,
+  },
+  starterActions: {
+    marginTop: "0.5rem",
+    display: "flex",
+    flexWrap: "wrap",
+    gap: "0.5rem",
   },
   loadingRow: {
     marginTop: "0.5rem",
@@ -45,18 +77,22 @@ export const styles = stylex.create({
     borderStyle: "solid",
     borderColor: tokens.bd10,
     backgroundColor: tokens.surf5,
-    paddingInline: "0.75rem",
-    paddingBlock: "0.5rem",
-    fontSize: "0.75rem",
-    lineHeight: "calc(1 / 0.75)",
+    paddingInline: "0.85rem",
+    paddingBlock: "0.55rem",
+    fontSize: "0.8125rem",
+    lineHeight: "1.2",
     fontWeight: 600,
-    color: tokens.tx60,
+    color: tokens.tx80,
     transitionProperty:
       "color, background-color, border-color, outline-color, text-decoration-color, fill, stroke",
     transitionTimingFunction: motion.easeStandard,
     transitionDuration: motion.durFast,
     ":hover": {
       color: tokens.txStrong,
+    },
+    ":disabled": {
+      opacity: 0.45,
+      cursor: "not-allowed",
     },
     ":active": {
       scale: motion.pressScale,
@@ -147,7 +183,7 @@ export const styles = stylex.create({
     lineHeight: "calc(1.25 / 0.875)",
   },
   hintText: {
-    fontSize: "10px",
+    fontSize: "0.75rem",
     color: tokens.tx40,
   },
   slotsGrid: {
@@ -240,7 +276,7 @@ export const styles = stylex.create({
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     color: tokens.muted,
   },
   setBadge: {
@@ -251,7 +287,7 @@ export const styles = stylex.create({
     borderRadius: "9999px",
     paddingInline: "0.5rem",
     paddingBlock: "0.125rem",
-    fontSize: "9px",
+    fontSize: "0.6875rem",
     fontWeight: 700,
   },
   slotLink: {
@@ -312,15 +348,27 @@ export const styles = stylex.create({
   emptySlot: {
     display: "flex",
     minHeight: "9rem",
+    flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: "1.5rem",
+    gap: "0.25rem",
+    borderRadius: "1rem",
     borderWidth: 1,
     borderStyle: "dashed",
-    borderColor: tokens.bd10,
-    fontSize: "0.75rem",
-    lineHeight: "calc(1 / 0.75)",
-    color: tokens.tx20,
+    borderColor: tokens.bd20,
+    color: tokens.labelMuted,
+  },
+  emptySlotLabel: {
+    fontSize: "0.875rem",
+    fontWeight: 600,
+    color: tokens.label,
+  },
+  emptySlotHint: {
+    fontFamily: tokens.fontMono,
+    fontSize: "0.6875rem",
+    letterSpacing: "0.06em",
+    textTransform: "uppercase",
+    color: tokens.labelMuted,
   },
   editorPanel: {
     marginBottom: "2rem",
@@ -365,7 +413,7 @@ export const styles = stylex.create({
     },
   },
   sectionLabel: {
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 700,
     letterSpacing: "0.05em",
     color: tokens.tx40,
@@ -387,7 +435,7 @@ export const styles = stylex.create({
   },
   moveMeta: {
     marginLeft: "auto",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     color: tokens.tx30,
   },
   editorColumn: {
@@ -413,7 +461,7 @@ export const styles = stylex.create({
     borderStyle: "solid",
     paddingInline: "0.5rem",
     paddingBlock: "0.125rem",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 700,
     ":active": {
       scale: motion.pressScale,
@@ -451,7 +499,7 @@ export const styles = stylex.create({
     paddingBlock: "0.375rem",
   },
   statLabel: {
-    fontSize: "9px",
+    fontSize: "0.6875rem",
     color: tokens.tx40,
   },
   statValue: {
@@ -461,7 +509,7 @@ export const styles = stylex.create({
     color: tokens.text,
   },
   statBase: {
-    fontSize: "9px",
+    fontSize: "0.6875rem",
     color: tokens.tx30,
   },
   coverageGrid: {
@@ -477,6 +525,13 @@ export const styles = stylex.create({
     fontSize: "1.125rem",
     lineHeight: "calc(1.75 / 1.125)",
     fontWeight: 700,
+  },
+  heatLegend: {
+    marginTop: "-0.5rem",
+    marginBottom: "0.85rem",
+    fontSize: "0.8125rem",
+    lineHeight: "1.35rem",
+    color: tokens.label,
   },
   heatGrid: {
     display: "grid",
@@ -498,9 +553,9 @@ export const styles = stylex.create({
     borderWidth: 1,
     borderStyle: "solid",
     paddingInline: "0.5rem",
-    paddingBlock: "0.5rem",
+    paddingBlock: "0.55rem",
     textAlign: "center",
-    fontSize: "10px",
+    fontSize: "0.6875rem",
     fontWeight: 700,
     textTransform: "uppercase",
   },
@@ -519,8 +574,13 @@ export const styles = stylex.create({
   heatTypeName: {
     display: "block",
   },
-  opacity60: {
-    opacity: 0.6,
+  heatStatus: {
+    display: "block",
+    marginTop: "0.1rem",
+    fontSize: "0.6875rem",
+    fontWeight: 500,
+    textTransform: "none",
+    color: tokens.label,
   },
   coveragePanel: {
     display: "flex",
@@ -562,10 +622,11 @@ export const styles = stylex.create({
     paddingTop: "0.75rem",
   },
   teamNameInput: {
-    minWidth: "7.5rem",
+    minWidth: "9rem",
     flexGrow: 1,
     flexShrink: 1,
-    flexBasis: "0%",
+    flexBasis: "10rem",
+    minHeight: "2.5rem",
     borderRadius: "0.5rem",
     borderWidth: 1,
     borderStyle: "solid",
@@ -613,44 +674,85 @@ export const styles = stylex.create({
     gap: "0.1rem",
   },
   heatWeakText: {
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 800,
     textTransform: "uppercase",
     color: tokens.pokemonRed,
   },
   heatResistText: {
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 800,
     textTransform: "uppercase",
     color: tokens.pokemonGreen,
   },
   heatImmuneText: {
-    fontSize: "10px",
+    fontSize: "0.75rem",
     fontWeight: 800,
     textTransform: "uppercase",
     color: tokens.yellowText,
   },
   heatMembers: {
     color: tokens.tx70,
-    fontSize: "11px",
+    fontSize: "0.75rem",
+  },
+  coachBox: {
+    borderRadius: "0.75rem",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.border,
+    backgroundColor: tokens.surf2,
+    padding: "0.85rem",
+  },
+  coachList: {
+    marginTop: "0.5rem",
+    display: "flex",
+    flexDirection: "column",
+    gap: "0.4rem",
+    listStyleType: "none",
+  },
+  coachItem: {
+    position: "relative",
+    paddingLeft: "1rem",
+    fontSize: "0.8125rem",
+    lineHeight: "1.35rem",
+    color: tokens.tx80,
+    ":before": {
+      content: '""',
+      position: "absolute",
+      top: "0.5rem",
+      left: "0.15rem",
+      width: "0.4rem",
+      height: "0.4rem",
+      borderRadius: "9999px",
+      backgroundColor: tokens.label,
+    },
+  },
+  coachWeak: {
+    ":before": { backgroundColor: tokens.pokemonRed },
+  },
+  coachGood: {
+    ":before": { backgroundColor: tokens.pokemonGreen },
+  },
+  coachInfo: {
+    ":before": { backgroundColor: tokens.pokemonBlue },
   },
   gapBox: {
     borderRadius: "0.75rem",
     borderWidth: 1,
     borderStyle: "solid",
-    borderColor: `color-mix(in srgb, ${tokens.accent} 30%, transparent)`,
-    backgroundColor: `color-mix(in srgb, ${tokens.accent} 8%, transparent)`,
-    padding: "0.75rem",
+    borderColor: tokens.border,
+    backgroundColor: tokens.surf2,
+    padding: "0.85rem",
     display: "flex",
     flexDirection: "column",
     gap: "0.4rem",
   },
   gapTitle: {
-    fontSize: "11px",
+    fontSize: "0.75rem",
     fontWeight: 700,
     textTransform: "uppercase",
     letterSpacing: "0.05em",
-    color: tokens.accent,
+    color: tokens.label,
   },
   gapRow: {
     display: "flex",
@@ -669,13 +771,13 @@ export const styles = stylex.create({
     backgroundColor: tokens.surf5,
     paddingInline: "0.6rem",
     paddingBlock: "0.2rem",
-    fontSize: "11px",
+    fontSize: "0.75rem",
     fontWeight: 700,
     color: tokens.text,
     textDecorationLine: "none",
     ":hover": {
       borderColor: tokens.accent,
-      color: tokens.accent,
+      color: tokens.accentText,
     },
   },
   savedItem: {
@@ -704,7 +806,7 @@ export const styles = stylex.create({
     textAlign: "left",
     color: tokens.text,
     ":hover": {
-      color: tokens.accent,
+      color: tokens.accentText,
     },
   },
   savedSprites: {
@@ -820,23 +922,36 @@ export const styles = stylex.create({
     backgroundColor: tokens.surf5,
     paddingInline: "0.6rem",
     paddingBlock: "0.2rem",
-    fontSize: "11px",
+    fontSize: "0.75rem",
     fontWeight: 600,
     color: tokens.tx70,
     textDecorationLine: "none",
     ":hover": {
       borderColor: tokens.accent,
-      color: tokens.accent,
+      color: tokens.accentText,
     },
   },
   summaryPanel: {
     marginBottom: "1.5rem",
   },
   summaryTitle: {
-    marginBottom: "1.25rem",
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    gap: "0.5rem",
+    cursor: "pointer",
+    listStyleType: "none",
     fontSize: "1.125rem",
     lineHeight: "calc(1.75 / 1.125)",
     fontWeight: 700,
+  },
+  summaryHint: {
+    fontSize: "0.8125rem",
+    fontWeight: 500,
+    color: tokens.labelMuted,
+  },
+  summaryCardList: {
+    marginTop: "1rem",
   },
   summaryCard: {
     borderRadius: "1rem",
@@ -897,7 +1012,7 @@ export const styles = stylex.create({
     borderColor: tokens.bd10,
     paddingInline: "0.5rem",
     paddingBlock: "0.125rem",
-    fontSize: "11px",
+    fontSize: "0.75rem",
     color: tokens.tx20,
   },
   metaRow: {
@@ -906,7 +1021,7 @@ export const styles = stylex.create({
     flexWrap: "wrap",
     columnGap: "1rem",
     rowGap: "0.25rem",
-    fontSize: "11px",
+    fontSize: "0.75rem",
   },
   tooltipTitle: {
     marginBottom: "0.25rem",

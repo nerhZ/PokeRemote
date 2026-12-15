@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
   import { polyfillDialogLightDismiss } from "#lib/popup.js";
+  import { modKeyLabel } from "#lib/utils.js";
   import { shared } from "#lib/styles/shared.stylex.js";
   import Icon from "./Icon.svelte";
   import { styles } from "./ShortcutsDialog.styles";
@@ -24,12 +25,15 @@
     return polyfillDialogLightDismiss(dialogEl);
   });
 
+  const modKey = $derived(modKeyLabel());
+
   const shortcuts: { desc: string; keys: string[] }[] = [
     { desc: "Open Command Palette", keys: ["Ctrl / ⌘", "K"] },
     { desc: "Focus Search or Palette", keys: ["/"] },
     { desc: "Random Pokémon", keys: ["R"] },
     { desc: "Quick Inspect any Pokémon", keys: ["⇧", "Click"] },
     { desc: "Quick Inspect Pokémon in Palette", keys: ["⇧", "↵"] },
+    { desc: "Previous / next species on a detail page", keys: ["←", "→"] },
     { desc: "Switch Tabs inside Tablists", keys: ["←", "→"] },
     { desc: "Next Round in Quiz", keys: ["↵"] },
     { desc: "Show Keyboard Shortcuts", keys: ["?"] },
@@ -75,7 +79,11 @@
           <span {...stylex.attrs(styles.keys)}>
             {#each sc.keys as k, ki}
               {#if ki > 0}+{/if}
-              <kbd {...stylex.attrs(shared.kbd)}>{k}</kbd>
+              <kbd {...stylex.attrs(shared.kbd)}
+                >{sc.desc === "Open Command Palette" && k === "Ctrl / ⌘"
+                  ? modKey
+                  : k}</kbd
+              >
             {/each}
           </span>
         </div>

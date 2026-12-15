@@ -33,10 +33,17 @@
   import { backTarget } from "#lib/navigation.js";
   import { pageLoading } from "#lib/loading-state.svelte.js";
   import { flashCopy, tabListKeydown, type CopyStatus } from "#lib/utils.js";
+  import {
+    consumePokemonTransition,
+    signalPokemonTransitionReady,
+    viewTransitionNameForPokemon,
+  } from "#lib/view-transition.js";
+  import { toast } from "#lib/toast.svelte.js";
   import TypeBadge from "#lib/components/TypeBadge.svelte";
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import MoveTooltip from "#lib/components/MoveTooltip.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
+  import Popover from "#lib/components/Popover.svelte";
   import EmptyState from "#lib/components/EmptyState.svelte";
   import RadarChart from "#lib/components/RadarChart.svelte";
   import StatBars from "#lib/components/StatBars.svelte";
@@ -44,7 +51,7 @@
   import MatchupRow from "#lib/components/MatchupRow.svelte";
   import EvolutionChain from "#lib/components/EvolutionChain.svelte";
   import Icon from "#lib/components/Icon.svelte";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../../lib/styles/dynamic.stylex";
@@ -70,6 +77,10 @@
   let moveGen = 0;
   let speciesIds = $state<number[]>([]);
   let loadedName = "";
+  let artTransitionName = $state("none");
+  let heroTitleEl = $state<HTMLHeadingElement | null>(null);
+  let moreOpen = $state(false);
+  let dexOpen = $state(false);
 
   $effect(() => {
     const name = page.params.name;
@@ -77,6 +88,12 @@
     if (untrack(() => loadedName) !== name) {
       pokemon = null;
       loadedName = name;
+      // Start each species with a clean moves ledger.
+      activeMoveTab = "level_up";
+      moveSearch = "";
+      moveTypeFilter = "";
+      moveClassFilter = "";
+      moveSort = "default";
     }
     loading = untrack(() => pokemon === null);
     error = null;
@@ -95,11 +112,13 @@
       .catch(() => {});
 
     getPokemonDetail(name)
-      .then((p) => {
+      .then(async (p) => {
         if (id !== requestId) return;
         pokemon = p;
         if (p) {
           fav = isFavorite(p.id);
+          if (consumePokemonTransition(p.id))
+            artTransitionName = viewTransitionNameForPokemon(p.id);
           pushRecent({
             id: p.id,
             name: p.name,
@@ -107,6 +126,10 @@
           });
           // Preload moves automatically for the Bento moves ledger.
           void loadMoves();
+          // Let the shared artwork render before the view transition captures
+          // the new state, then release the layout's bounded wait.
+          await tick();
+          signalPokemonTransitionReady();
         }
       })
       .catch((e: any) => {
@@ -196,9 +219,19 @@
         goto(resolve(`pokemon/${nextId}`));
       }
     }
+    function onTransitionFinished() {
+      if (artTransitionName === "none") return;
+      artTransitionName = "none";
+      heroTitleEl?.focus({ preventScroll: true });
+    }
     window.addEventListener("keydown", onKey);
+    window.addEventListener("pokeremote:vt-finished", onTransitionFinished);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener(
+        "pokeremote:vt-finished",
+        onTransitionFinished,
+      );
       cryAudio?.pause();
     };
   });
@@ -240,7 +273,11 @@
 
   let linkStatus = $state<CopyStatus>("idle");
   async function copyLink() {
-    await flashCopy(window.location.href, (s) => (linkStatus = s));
+    await flashCopy(window.location.href, (s) => {
+      linkStatus = s;
+      if (s !== "idle") showShareToast(s);
+    });
+    moreOpen = false;
   }
 
   let genderInfo = $derived.by(() => {
@@ -263,6 +300,15 @@
       (t) => moveTabCounts[t as keyof typeof moveTabCounts] > 0,
     ),
   );
+
+  // If the active learn-method tab does not exist for this species, fall back
+  // to the first available tab so the tablist stays reachable and shows moves.
+  $effect(() => {
+    if (visibleMoveTabs.length === 0) return;
+    if (!visibleMoveTabs.includes(activeMoveTab)) {
+      activeMoveTab = visibleMoveTabs[0];
+    }
+  });
 
   const MOVE_TAB_LABELS: Record<string, string> = {
     level_up: "Level",
@@ -384,6 +430,31 @@
     url: resolve("/"),
     label: "Pokédex",
   });
+
+  // Wild encounters often repeat the same method/chance across many areas.
+  // Group those together so the section reads as a handful of summaries.
+  let encounterGroups = $derived.by(() => {
+    const map = new Map<
+      string,
+      { method: string; chance: number | null; areas: string[] }
+    >();
+    for (const loc of pokemon?.locations ?? []) {
+      const key = `${loc.method}|${loc.chance ?? ""}`;
+      const group = map.get(key) ?? {
+        method: loc.method,
+        chance: loc.chance,
+        areas: [],
+      };
+      group.areas.push(loc.area);
+      map.set(key, group);
+    }
+    return [...map.values()];
+  });
+
+  function showShareToast(status: CopyStatus) {
+    if (status === "copied") toast.show("Link copied to clipboard.");
+    else if (status === "failed") toast.show("Could not copy the link.");
+  }
 </script>
 
 <svelte:head>
@@ -458,6 +529,7 @@
               dynamic.background(
                 `radial-gradient(circle at 50% 45%, ${primaryColor}22 0%, transparent 72%)`,
               ),
+              dynamic.viewTransitionName(artTransitionName),
             )}
           >
             <div {...stylex.attrs(styles.badgeRow)}>
@@ -549,7 +621,13 @@
             </div>
 
             <div>
-              <h1 {...stylex.attrs(styles.name)}>{formatName(pokemon.name)}</h1>
+              <h1
+                bind:this={heroTitleEl}
+                tabindex="-1"
+                {...stylex.attrs(styles.name)}
+              >
+                {formatName(pokemon.name)}
+              </h1>
               {#if pokemon.name !== pokemon.species_name}
                 <p {...stylex.attrs(styles.formNote)}>
                   {formLabel(pokemon.name, pokemon.species_name)} form of {formatName(
@@ -572,14 +650,6 @@
             <div {...stylex.attrs(styles.actionBar)}>
               <button
                 type="button"
-                onclick={onFav}
-                {...stylex.attrs(styles.chip, fav && styles.chipFav)}
-              >
-                <Icon name={fav ? "star-filled" : "star"} size="xs" />
-                <span>{fav ? "Saved" : "Save"}</span>
-              </button>
-              <button
-                type="button"
                 onclick={() =>
                   pokemon &&
                   teamDock.toggle({
@@ -587,10 +657,14 @@
                     name: pokemon.name,
                     types: pokemon.types,
                   })}
-                {...stylex.attrs(styles.chip, inDock && styles.chipActive)}
+                {...stylex.attrs(
+                  styles.chip,
+                  styles.chipPrimary,
+                  inDock && styles.chipActive,
+                )}
               >
                 <Icon name={inDock ? "check" : "plus"} size="xs" />
-                <span>{inDock ? "In Dock" : "Team Dock"}</span>
+                <span>{inDock ? "In Team Tray" : "Add to Team"}</span>
               </button>
               <a
                 href={`${resolve("/matchup")}?tab=compare&a=${pokemon.name}`}
@@ -598,13 +672,6 @@
               >
                 <Icon name="compare" size="xs" />
                 <span>Compare</span>
-              </a>
-              <a
-                href={resolve("team-builder") + `?p=${teamParam}`}
-                {...stylex.attrs(styles.chip)}
-              >
-                <Icon name="team" size="xs" />
-                <span>Team Builder</span>
               </a>
               <a
                 href={`${resolve("/matchup")}?tab=calc&a=${pokemon.name}`}
@@ -615,21 +682,67 @@
               </a>
               <button
                 type="button"
-                onclick={copyLink}
-                {...stylex.attrs(styles.chip)}
+                onclick={onFav}
+                aria-pressed={fav}
+                aria-label={fav
+                  ? `Remove ${formatName(pokemon.name)} from favorites`
+                  : `Save ${formatName(pokemon.name)} to favorites`}
+                {...stylex.attrs(
+                  styles.chip,
+                  styles.chipIcon,
+                  fav && styles.chipFav,
+                )}
               >
-                <Icon
-                  name={linkStatus === "copied" ? "check" : "link"}
-                  size="xs"
-                />
-                <span
-                  >{linkStatus === "copied"
-                    ? "Copied!"
-                    : linkStatus === "failed"
-                      ? "Copy failed"
-                      : "Share"}</span
-                >
+                <Icon name={fav ? "star-filled" : "star"} size="xs" />
+                <span>{fav ? "Saved" : "Save"}</span>
               </button>
+              <Popover
+                open={moreOpen}
+                align="end"
+                onClose={() => (moreOpen = false)}
+                panelSx={styles.morePanel}
+              >
+                {#snippet trigger()}
+                  <button
+                    type="button"
+                    onclick={() => (moreOpen = !moreOpen)}
+                    aria-expanded={moreOpen}
+                    {...stylex.attrs(styles.moreSummary)}
+                  >
+                    <span>More</span>
+                    <span aria-hidden="true">▾</span>
+                  </button>
+                {/snippet}
+                {#snippet panel()}
+                  <div {...stylex.attrs(styles.moreMenu)}>
+                    <a
+                      href={resolve("team-builder") + `?p=${teamParam}`}
+                      onclick={() => (moreOpen = false)}
+                      {...stylex.attrs(styles.moreItem)}
+                    >
+                      <Icon name="team" size="xs" />
+                      <span>Open in Team Builder</span>
+                    </a>
+                    <button
+                      type="button"
+                      onclick={copyLink}
+                      {...stylex.attrs(styles.moreItem)}
+                    >
+                      <Icon
+                        name={linkStatus === "copied" ? "check" : "link"}
+                        size="xs"
+                      />
+                      <span
+                        >{linkStatus === "copied"
+                          ? "Link copied!"
+                          : linkStatus === "failed"
+                            ? "Copy failed"
+                            : "Copy share link"}</span
+                      >
+                    </button>
+                  </div>
+                {/snippet}
+              </Popover>
               <span role="status" aria-live="polite" data-sr-only>
                 {linkStatus === "copied"
                   ? "Link copied to clipboard"
@@ -651,16 +764,44 @@
             </div>
 
             {#if pokemon.pokedex_numbers.length > 0}
+              {@const regionalDex = pokemon.pokedex_numbers}
+              {@const dexLabel = (entry: { dex: string; number: number }) =>
+                `${REGIONAL_DEX_LABELS[entry.dex] ?? formatName(entry.dex)} #${String(entry.number).padStart(3, "0")}`}
+              {@const firstDex = regionalDex[0]}
               <div {...stylex.attrs(styles.dexRow)}>
-                {#each pokemon.pokedex_numbers as entry}
-                  <span
-                    {...stylex.attrs(styles.dexPill)}
-                    title={`${entry.dex} Pokédex`}
-                    >{REGIONAL_DEX_LABELS[entry.dex] ?? formatName(entry.dex)} #{String(
-                      entry.number,
-                    ).padStart(3, "0")}</span
+                <span {...stylex.attrs(styles.dexPill)} title={firstDex.dex}>
+                  {dexLabel(firstDex)}
+                </span>
+                {#if regionalDex.length > 1}
+                  <Popover
+                    open={dexOpen}
+                    align="start"
+                    onClose={() => (dexOpen = false)}
+                    panelSx={styles.dexPanel}
                   >
-                {/each}
+                    {#snippet trigger()}
+                      <button
+                        type="button"
+                        onclick={() => (dexOpen = !dexOpen)}
+                        aria-expanded={dexOpen}
+                        {...stylex.attrs(styles.dexSummary)}
+                      >
+                        +{regionalDex.length - 1} regional entries
+                      </button>
+                    {/snippet}
+                    {#snippet panel()}
+                      <div {...stylex.attrs(styles.dexExtra)}>
+                        {#each regionalDex.slice(1) as entry}
+                          <span
+                            {...stylex.attrs(styles.dexPill)}
+                            title={`${entry.dex} Pokédex`}
+                            >{dexLabel(entry)}</span
+                          >
+                        {/each}
+                      </div>
+                    {/snippet}
+                  </Popover>
+                {/if}
               </div>
             {/if}
           </div>
@@ -695,10 +836,34 @@
         {/if}
       </section>
 
-      <!-- No-Tab Bento Dashboard Grid -->
+      <nav aria-label="On this page" {...stylex.attrs(styles.sectionNav)}>
+        <a href="#stats" {...stylex.attrs(styles.sectionNavLink)}>Stats</a>
+        <a href="#matchups" {...stylex.attrs(styles.sectionNavLink)}>Matchups</a
+        >
+        <a href="#moves" {...stylex.attrs(styles.sectionNavLink)}>Moves</a>
+        <a href="#abilities" {...stylex.attrs(styles.sectionNavLink)}
+          >Abilities</a
+        >
+        {#if pokemon.evolution?.children?.length}
+          <a href="#evolution" {...stylex.attrs(styles.sectionNavLink)}
+            >Evolution</a
+          >
+        {/if}
+        {#if dexData.length > 0}
+          <a href="#details" {...stylex.attrs(styles.sectionNavLink)}>Details</a
+          >
+        {/if}
+        {#if pokemon.locations?.length}
+          <a href="#encounters" {...stylex.attrs(styles.sectionNavLink)}
+            >Encounters</a
+          >
+        {/if}
+      </nav>
+
+      <!-- Bento dashboard; CSS `order` surfaces Moves before the secondary data -->
       <div {...stylex.attrs(styles.bentoGrid)}>
         <!-- Stats & Radar -->
-        <section {...stylex.attrs(shared.panel, styles.bentoStats)}>
+        <section id="stats" {...stylex.attrs(shared.panel, styles.bentoStats)}>
           <div {...stylex.attrs(styles.cardHead)}>
             <h2 {...stylex.attrs(styles.sectionTitle)}>
               {statMode === "base"
@@ -798,7 +963,10 @@
         </section>
 
         <!-- Defensive Type Matchups -->
-        <section {...stylex.attrs(shared.panel, styles.bentoMatchups)}>
+        <section
+          id="matchups"
+          {...stylex.attrs(shared.panel, styles.bentoMatchups)}
+        >
           <div {...stylex.attrs(styles.cardHead)}>
             <h2 {...stylex.attrs(styles.sectionTitle)}>Defensive Matchups</h2>
           </div>
@@ -837,6 +1005,7 @@
 
         <!-- Abilities -->
         <section
+          id="abilities"
           {...stylex.attrs(
             shared.panel,
             pokemon.evolution?.children?.length
@@ -859,7 +1028,7 @@
                 <div {...stylex.attrs(styles.abilityHead)}>
                   <a
                     href={`${resolve("/reference")}?tab=abilities&q=${encodeURIComponent(ability.name)}`}
-                    title="View in Reference Dex"
+                    title="View ability details"
                     {...stylex.attrs(styles.abilityName)}
                     >{formatName(ability.name)}</a
                   >
@@ -879,7 +1048,10 @@
 
         <!-- Evolution Chain -->
         {#if pokemon.evolution?.children?.length}
-          <section {...stylex.attrs(shared.panel, styles.bentoEvo)}>
+          <section
+            id="evolution"
+            {...stylex.attrs(shared.panel, styles.bentoEvo)}
+          >
             <div {...stylex.attrs(styles.cardHead)}>
               <h2 {...stylex.attrs(styles.sectionTitle)}>Evolution Chain</h2>
             </div>
@@ -894,6 +1066,7 @@
         <!-- Pokédex Data -->
         {#if dexData.length > 0}
           <section
+            id="details"
             {...stylex.attrs(
               shared.panel,
               pokemon.locations?.length ? styles.bentoHalf : styles.bentoFull,
@@ -922,205 +1095,229 @@
           </section>
         {/if}
 
-        <!-- Encounter Locations -->
+        <!-- Encounter Locations, grouped by encounter method/chance -->
         {#if pokemon.locations?.length}
-          <section {...stylex.attrs(shared.panel, styles.bentoHalf)}>
+          <section
+            id="encounters"
+            {...stylex.attrs(shared.panel, styles.bentoHalf)}
+          >
             <div {...stylex.attrs(styles.cardHead)}>
               <h2 {...stylex.attrs(styles.sectionTitle)}>Wild Encounters</h2>
+              <span {...stylex.attrs(styles.encounterMeta)}
+                >{pokemon.locations.length} areas</span
+              >
             </div>
-            <div {...stylex.attrs(styles.twoColGrid)}>
-              {#each pokemon.locations as loc}
-                <div {...stylex.attrs(styles.locCard)}>
-                  <div {...stylex.attrs(styles.locArea)}>{loc.area}</div>
-                  <div {...stylex.attrs(styles.locMethod)}>
-                    {loc.method}{loc.chance != null ? ` · ${loc.chance}%` : ""}
-                  </div>
+            <div {...stylex.attrs(styles.encounterGroups)}>
+              {#each encounterGroups as group}
+                {@const label = `${group.method}${group.chance != null ? ` · ${group.chance}%` : ""}`}
+                <div {...stylex.attrs(styles.encounterGroup)}>
+                  <div {...stylex.attrs(styles.locMethod)}>{label}</div>
+                  {#if group.areas.length <= 4}
+                    <div {...stylex.attrs(styles.encounterAreas)}>
+                      {#each group.areas as area}
+                        <span {...stylex.attrs(styles.locCard)}>{area}</span>
+                      {/each}
+                    </div>
+                  {:else}
+                    <details {...stylex.attrs(styles.encounterDetails)}>
+                      <summary {...stylex.attrs(styles.encounterSummary)}>
+                        {group.areas.length} areas · {group.areas
+                          .slice(0, 2)
+                          .join(", ")}…
+                      </summary>
+                      <div {...stylex.attrs(styles.encounterAreas)}>
+                        {#each group.areas as area}
+                          <span {...stylex.attrs(styles.locCard)}>{area}</span>
+                        {/each}
+                      </div>
+                    </details>
+                  {/if}
                 </div>
               {/each}
             </div>
           </section>
         {/if}
-      </div>
 
-      <!-- Full-Width Searchable Moves Ledger -->
-      <section {...stylex.attrs(shared.panel)}>
-        <div {...stylex.attrs(styles.cardHead)}>
-          <h2 {...stylex.attrs(styles.sectionTitle)}>Learnable Moves</h2>
-        </div>
-
-        {#if movesLoading}
-          <div {...stylex.attrs(styles.loadingWrap)}>
-            <Pokeball spinning sx={styles.spinner} />
+        <!-- Full-Width Searchable Moves Ledger -->
+        <section id="moves" {...stylex.attrs(shared.panel, styles.bentoMoves)}>
+          <div {...stylex.attrs(styles.cardHead)}>
+            <h2 {...stylex.attrs(styles.sectionTitle)}>Learnable Moves</h2>
           </div>
-        {:else if moves}
-          <!-- svelte-ignore a11y_interactive_supports_focus -->
-          <div
-            role="tablist"
-            aria-label="Move learn method"
-            onkeydown={(e) =>
-              tabListKeydown(
-                e,
-                visibleMoveTabs,
-                activeMoveTab,
-                (next) => (activeMoveTab = next),
-              )}
-            {...stylex.attrs(styles.moveTabs)}
-          >
-            {#each visibleMoveTabs as t}
+
+          {#if movesLoading}
+            <div {...stylex.attrs(styles.loadingWrap)}>
+              <Pokeball spinning sx={styles.spinner} />
+            </div>
+          {:else if moves}
+            <!-- svelte-ignore a11y_interactive_supports_focus -->
+            <div
+              role="tablist"
+              aria-label="Move learn method"
+              onkeydown={(e) =>
+                tabListKeydown(
+                  e,
+                  visibleMoveTabs,
+                  activeMoveTab,
+                  (next) => (activeMoveTab = next),
+                )}
+              {...stylex.attrs(styles.moveTabs)}
+            >
+              {#each visibleMoveTabs as t}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeMoveTab === t}
+                  tabindex={activeMoveTab === t ? 0 : -1}
+                  onclick={() => (activeMoveTab = t)}
+                  {...stylex.attrs(
+                    styles.moveTab,
+                    activeMoveTab === t
+                      ? styles.moveTabActive
+                      : styles.moveTabInactive,
+                    activeMoveTab === t
+                      ? dynamic.backgroundColor(`${primaryColor}25`)
+                      : null,
+                  )}
+                  >{MOVE_TAB_LABELS[t]} ({moveTabCounts[
+                    t as keyof typeof moveTabCounts
+                  ]})</button
+                >
+              {/each}
+            </div>
+
+            <div {...stylex.attrs(styles.moveControls)}>
+              <input
+                type="search"
+                bind:value={moveSearch}
+                placeholder="Filter moves..."
+                aria-label="Filter moves"
+                {...stylex.attrs(styles.moveSearch)}
+              />
+              <select
+                data-branded
+                bind:value={moveTypeFilter}
+                aria-label="Filter moves by type"
+                {...stylex.attrs(styles.moveSelect)}
+              >
+                <option value="">All types</option>
+                {#each ALL_TYPES as t}
+                  <option value={t}>{formatName(t)}</option>
+                {/each}
+              </select>
+              <select
+                data-branded
+                bind:value={moveClassFilter}
+                aria-label="Filter moves by category"
+                {...stylex.attrs(styles.moveSelect)}
+              >
+                <option value="">All categories</option>
+                <option value="physical">Physical</option>
+                <option value="special">Special</option>
+                <option value="status">Status</option>
+              </select>
+              <select
+                data-branded
+                bind:value={moveSort}
+                aria-label="Sort moves"
+                {...stylex.attrs(styles.moveSelect)}
+              >
+                <option value="default">Default order</option>
+                <option value="power">Power ↓</option>
+                <option value="accuracy">Accuracy ↓</option>
+                <option value="name">Name A–Z</option>
+              </select>
               <button
                 type="button"
-                role="tab"
-                aria-selected={activeMoveTab === t}
-                tabindex={activeMoveTab === t ? 0 : -1}
-                onclick={() => (activeMoveTab = t)}
+                aria-pressed={stabOnly}
+                onclick={() => (stabOnly = !stabOnly)}
                 {...stylex.attrs(
-                  styles.moveTab,
-                  activeMoveTab === t
-                    ? styles.moveTabActive
-                    : styles.moveTabInactive,
-                  activeMoveTab === t
-                    ? dynamic.backgroundColor(`${primaryColor}25`)
-                    : null,
+                  styles.stabBtn,
+                  stabOnly && styles.stabBtnActive,
                 )}
-                >{MOVE_TAB_LABELS[t]} ({moveTabCounts[
-                  t as keyof typeof moveTabCounts
-                ]})</button
               >
-            {/each}
-          </div>
-
-          <div {...stylex.attrs(styles.moveControls)}>
-            <input
-              type="search"
-              bind:value={moveSearch}
-              placeholder="Filter moves..."
-              aria-label="Filter moves"
-              {...stylex.attrs(styles.moveSearch)}
-            />
-            <select
-              data-branded
-              bind:value={moveTypeFilter}
-              aria-label="Filter moves by type"
-              {...stylex.attrs(styles.moveSelect)}
-            >
-              <option value="">All types</option>
-              {#each ALL_TYPES as t}
-                <option value={t}>{formatName(t)}</option>
-              {/each}
-            </select>
-            <select
-              data-branded
-              bind:value={moveClassFilter}
-              aria-label="Filter moves by category"
-              {...stylex.attrs(styles.moveSelect)}
-            >
-              <option value="">All categories</option>
-              <option value="physical">Physical</option>
-              <option value="special">Special</option>
-              <option value="status">Status</option>
-            </select>
-            <select
-              data-branded
-              bind:value={moveSort}
-              aria-label="Sort moves"
-              {...stylex.attrs(styles.moveSelect)}
-            >
-              <option value="default">Default order</option>
-              <option value="power">Power ↓</option>
-              <option value="accuracy">Accuracy ↓</option>
-              <option value="name">Name A–Z</option>
-            </select>
-            <button
-              type="button"
-              aria-pressed={stabOnly}
-              onclick={() => (stabOnly = !stabOnly)}
-              {...stylex.attrs(
-                styles.stabBtn,
-                stabOnly && styles.stabBtnActive,
-              )}
-            >
-              STAB only
-            </button>
-          </div>
-
-          {#if filteredMoves.length === 0}
-            <div {...stylex.attrs(styles.moveEmpty)}>
-              No moves match the current filter.
+                STAB only
+              </button>
             </div>
-          {:else}
-            <div {...stylex.attrs(styles.threeColGrid)}>
-              {#each filteredMoves as m}
-                {@const stab = isStabMove(m)}
-                {@const effPow =
-                  stab && m.power ? Math.floor(m.power * 1.5) : null}
-                <MoveTooltip move={m}>
-                  {#snippet children()}
-                    <div
-                      {...stylex.attrs(
-                        styles.moveRow,
-                        stab && styles.moveRowStab,
-                      )}
-                    >
-                      {#if activeMoveTab === "level_up"}
-                        <span {...stylex.attrs(styles.moveLevel)}
-                          >{m.level}</span
-                        >
-                      {/if}
-                      <TypeBadge type={m.type} size="xs" tooltip={false} />
-                      <span
-                        title={formatName(m.damage_class)}
+
+            {#if filteredMoves.length === 0}
+              <div {...stylex.attrs(styles.moveEmpty)}>
+                No moves match the current filter.
+              </div>
+            {:else}
+              <div {...stylex.attrs(styles.threeColGrid)}>
+                {#each filteredMoves as m}
+                  {@const stab = isStabMove(m)}
+                  {@const effPow =
+                    stab && m.power ? Math.floor(m.power * 1.5) : null}
+                  <MoveTooltip move={m}>
+                    {#snippet children()}
+                      <div
                         {...stylex.attrs(
-                          styles.moveClassIcon,
-                          m.damage_class === "physical"
-                            ? styles.moveClassPhysical
-                            : m.damage_class === "special"
-                              ? styles.moveClassSpecial
-                              : styles.moveClassStatus,
+                          styles.moveRow,
+                          stab && styles.moveRowStab,
                         )}
                       >
-                        <Icon
-                          name={m.damage_class === "physical"
-                            ? "physical"
-                            : m.damage_class === "special"
-                              ? "special"
-                              : "status"}
-                          size="xs"
-                        />
-                      </span>
-                      <a
-                        href={`${resolve("/reference")}?tab=moves&q=${encodeURIComponent(m.name)}`}
-                        {...stylex.attrs(styles.moveNameLink)}
-                        >{formatName(m.name)}</a
-                      >
-                      {#if stab && !m.power}
-                        <span {...stylex.attrs(styles.stabPill)}>STAB</span>
-                      {/if}
-                      <span {...stylex.attrs(styles.moveStats)}>
-                        {#if effPow != null}<span
-                            title={`Base ${m.power} · ${effPow} with 1.5× STAB`}
-                            {...stylex.attrs(styles.stabPower)}
-                            >{m.power}→{effPow}</span
-                          >{:else}{m.power ?? "—"}{/if}/{m.accuracy ??
-                          "—"}/{m.pp ?? "—"}
-                      </span>
-                      {#if m.power}
-                        <a
-                          href={`${resolve("/matchup")}?tab=calc&a=${pokemon?.name ?? ""}&move=${m.name}`}
-                          title="Test in Damage Calculator"
-                          aria-label={`Test ${formatName(m.name)} in Damage Calculator`}
-                          {...stylex.attrs(styles.moveCalcLink)}
+                        {#if activeMoveTab === "level_up"}
+                          <span {...stylex.attrs(styles.moveLevel)}
+                            >{m.level}</span
+                          >
+                        {/if}
+                        <TypeBadge type={m.type} size="xs" tooltip={false} />
+                        <span
+                          title={formatName(m.damage_class)}
+                          {...stylex.attrs(
+                            styles.moveClassIcon,
+                            m.damage_class === "physical"
+                              ? styles.moveClassPhysical
+                              : m.damage_class === "special"
+                                ? styles.moveClassSpecial
+                                : styles.moveClassStatus,
+                          )}
                         >
-                          <Icon name="sword" size="xs" />
-                        </a>
-                      {/if}
-                    </div>
-                  {/snippet}
-                </MoveTooltip>
-              {/each}
-            </div>
+                          <Icon
+                            name={m.damage_class === "physical"
+                              ? "physical"
+                              : m.damage_class === "special"
+                                ? "special"
+                                : "status"}
+                            size="xs"
+                          />
+                        </span>
+                        <a
+                          href={`${resolve("/reference")}?tab=moves&q=${encodeURIComponent(m.name)}`}
+                          {...stylex.attrs(styles.moveNameLink)}
+                          >{formatName(m.name)}</a
+                        >
+                        {#if stab && !m.power}
+                          <span {...stylex.attrs(styles.stabPill)}>STAB</span>
+                        {/if}
+                        <span {...stylex.attrs(styles.moveStats)}>
+                          {#if effPow != null}<span
+                              title={`Base ${m.power} · ${effPow} with 1.5× STAB`}
+                              {...stylex.attrs(styles.stabPower)}
+                              >{m.power}→{effPow}</span
+                            >{:else}{m.power ?? "—"}{/if}/{m.accuracy ??
+                            "—"}/{m.pp ?? "—"}
+                        </span>
+                        {#if m.power}
+                          <a
+                            href={`${resolve("/matchup")}?tab=calc&a=${pokemon?.name ?? ""}&move=${m.name}`}
+                            title="Test in Damage Calculator"
+                            aria-label={`Test ${formatName(m.name)} in Damage Calculator`}
+                            {...stylex.attrs(styles.moveCalcLink)}
+                          >
+                            <Icon name="sword" size="xs" />
+                          </a>
+                        {/if}
+                      </div>
+                    {/snippet}
+                  </MoveTooltip>
+                {/each}
+              </div>
+            {/if}
           {/if}
-        {/if}
-      </section>
+        </section>
+      </div>
     {/if}
   </div>
 </div>

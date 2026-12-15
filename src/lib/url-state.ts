@@ -1,5 +1,5 @@
 import { goto } from "$app/navigation";
-import { page } from "$app/state";
+import { navigating, page } from "$app/state";
 import { resolve } from "$app/paths";
 import { getPokemonDetail } from "#lib/api.js";
 import { formatName, type PokemonDetail } from "#lib/pokemon-types.js";
@@ -26,7 +26,16 @@ export function pageUrlSync(
      * Keys in `deleteKeys` are removed from the merged result.
      */
     pushMerged(params: URLSearchParams, deleteKeys: string[] = []) {
-      const merged = new URLSearchParams(window.location.search);
+      // Prefer the target of an in-flight navigation so two query updates in
+      // quick succession merge instead of clobbering each other — but only
+      // when that navigation targets the current page, never a nav away.
+      const pendingSearch =
+        navigating?.to?.url.pathname === page.url.pathname
+          ? navigating.to.url.search
+          : null;
+      const merged = new URLSearchParams(
+        pendingSearch ?? window.location.search,
+      );
       for (const key of deleteKeys) merged.delete(key);
       for (const [key, value] of params) merged.set(key, value);
       this.push(merged);

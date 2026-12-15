@@ -14,12 +14,12 @@ export const sizes = stylex.create({
   xs: {
     paddingInline: "0.5rem",
     paddingBlock: "0.125rem",
-    fontSize: "9px",
+    fontSize: "0.6875rem",
   },
   sm: {
     paddingInline: "0.625rem",
     paddingBlock: "0.25rem",
-    fontSize: "10px",
+    fontSize: "0.75rem",
   },
   md: {
     paddingInline: "1rem",

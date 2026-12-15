@@ -39,12 +39,12 @@ export const rows = stylex.create({
 export const labels = stylex.create({
   sm: {
     width: "3rem",
-    fontSize: "10px",
+    fontSize: "0.75rem",
     color: tokens.tx45,
   },
   md: {
     width: "3.5rem",
-    fontSize: "11px",
+    fontSize: "0.75rem",
     color: tokens.tx50,
   },
 });

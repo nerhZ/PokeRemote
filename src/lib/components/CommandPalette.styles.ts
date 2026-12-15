@@ -115,7 +115,7 @@ export const styles = stylex.create({
     justifyContent: "center",
     borderRadius: "0.5rem",
     backgroundColor: tokens.surface2,
-    color: tokens.accent,
+    color: tokens.accentText,
     flexShrink: 0,
   },
   itemTitle: {

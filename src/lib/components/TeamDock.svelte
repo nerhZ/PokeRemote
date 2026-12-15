@@ -3,6 +3,7 @@
   import { resolve } from "$app/paths";
   import * as stylex from "@stylexjs/stylex";
   import { teamDock } from "#lib/team-dock.svelte.js";
+  import { toast } from "#lib/toast.svelte.js";
   import { formatName, spriteUrl } from "#lib/pokemon-types.js";
   import PokemonImage from "./PokemonImage.svelte";
   import TypeBadge from "./TypeBadge.svelte";
@@ -37,6 +38,18 @@
       ? `${resolve("/")}?resists=${teamDock.sharedWeaknesses.join(",")}&view=table&sort=bst-desc`
       : "",
   );
+
+  function clearTray() {
+    const previous = teamDock.members.map((m) => ({
+      ...m,
+      types: [...m.types],
+    }));
+    teamDock.clear();
+    toast.show("Team tray cleared.", {
+      actionLabel: "Undo",
+      onAction: () => teamDock.replace(previous),
+    });
+  }
 </script>
 
 {#if visible}
@@ -53,12 +66,12 @@
         {...stylex.attrs(styles.pillBtn)}
       >
         <span {...stylex.attrs(styles.led)}></span>
-        <span>TEAM DOCK ({teamDock.members.length}/6)</span>
+        <span>TEAM TRAY ({teamDock.members.length}/6)</span>
       </button>
     {:else}
       <div
         role="region"
-        aria-label="Active team dock"
+        aria-label="Active team tray"
         {...stylex.attrs(styles.dock)}
       >
         <div {...stylex.attrs(styles.labelCol)}>
@@ -86,7 +99,8 @@
                   type="button"
                   data-hit-expand
                   onclick={() => teamDock.remove(m.id)}
-                  aria-label={`Remove ${formatName(m.name)} from dock`}
+                  aria-label={`Remove ${formatName(m.name)} from team tray`}
+                  data-compact
                   {...stylex.attrs(styles.slotRemove)}>×</button
                 >
               </div>
@@ -136,9 +150,9 @@
           {/if}
           <button
             type="button"
-            onclick={() => teamDock.clear()}
-            title="Clear dock"
-            aria-label="Clear team dock"
+            onclick={clearTray}
+            title="Clear team tray"
+            aria-label="Clear team tray"
             {...stylex.attrs(styles.ghostBtn)}
           >
             <Icon name="trash" size="xs" />
@@ -146,8 +160,8 @@
           <button
             type="button"
             onclick={() => (teamDock.collapsed = true)}
-            title="Minimize dock"
-            aria-label="Minimize team dock"
+            title="Minimize team tray"
+            aria-label="Minimize team tray"
             {...stylex.attrs(styles.ghostBtn)}
           >
             <Icon name="close" size="xs" />
