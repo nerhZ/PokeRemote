@@ -836,7 +836,11 @@
         {/if}
       </section>
 
-      <nav aria-label="On this page" {...stylex.attrs(styles.sectionNav)}>
+      <nav
+        aria-label="On this page"
+        data-sticky-under-header
+        {...stylex.attrs(styles.sectionNav)}
+      >
         <a href="#stats" {...stylex.attrs(styles.sectionNavLink)}>Stats</a>
         <a href="#matchups" {...stylex.attrs(styles.sectionNavLink)}>Matchups</a
         >

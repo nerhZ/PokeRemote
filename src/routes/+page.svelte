@@ -1049,6 +1049,7 @@
       <!-- Collapsible Left Filter Sidebar -->
       <aside
         aria-label="Pokédex filters"
+        data-sticky-under-header
         {...stylex.attrs(
           styles.filterSidebar,
           !filtersOpen && styles.filterSidebarHidden,

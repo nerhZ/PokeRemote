@@ -199,6 +199,8 @@
       if (y === lastScrollY) return;
       const hide = y > lastScrollY && y > 96;
       headerEl?.toggleAttribute("data-header-hidden", hide);
+      // Mirrored on <html> so CSS can move sticky sub-bars with the header.
+      document.documentElement.toggleAttribute("data-header-hidden", hide);
       lastScrollY = y;
     }
     if (!CSS.supports("container-type", "scroll-state")) {
@@ -263,6 +265,7 @@
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("click", onShiftInspect, true);
       window.removeEventListener("scroll", onScrollFallback);
+      document.documentElement.removeAttribute("data-header-hidden");
     };
   });
 

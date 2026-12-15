@@ -352,10 +352,12 @@ export const styles = stylex.create({
       default: "static",
       "@media (min-width: 64rem)": "sticky",
     },
-    top: "4.5rem",
+    // Sits directly below the app header; app.html moves it to the viewport
+    // edge while the auto-hiding header is away.
+    top: "3.5rem",
     maxHeight: {
       default: "none",
-      "@media (min-width: 64rem)": "calc(100svh - 6rem)",
+      "@media (min-width: 64rem)": "calc(100svh - 5rem)",
     },
     overflowY: {
       default: "visible",
@@ -498,9 +500,9 @@ export const styles = stylex.create({
   genHeader: {
     gridColumn: "1 / -1",
     position: "sticky",
-    // The app header auto-hides when scrolling down, so the section banner
-    // pins to the viewport edge (under the header when scrolling back up).
-    top: 0,
+    // Sits directly below the app header; app.html moves it to the viewport
+    // edge while the auto-hiding header is away.
+    top: "3.5rem",
     zIndex: 6,
     display: "flex",
     alignItems: "baseline",

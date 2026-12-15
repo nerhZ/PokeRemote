@@ -195,10 +195,30 @@
         transition-duration: 180ms;
         transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
       }
-      /* Hide the sticky app header while scrolling down; reveal on scroll up or focus. */
-      @container scroll-state((scrolled: bottom) and (scrollable: top)) {
-        [data-app-header]:not(:focus-within) {
-          translate: 0 -100%;
+      /* Hide the sticky app header while scrolling down; reveal on scroll up or focus.
+         In-page sticky bars (generation banners, detail section nav, filter
+         sidebar) follow it up to the viewport edge instead of floating below. */
+      @media (prefers-reduced-motion: no-preference) {
+        @container scroll-state((scrolled: bottom) and (scrollable: top)) {
+          [data-app-header]:not(:focus-within) {
+            translate: 0 -100%;
+          }
+          [data-gen-header],
+          [data-sticky-under-header] {
+            top: 0 !important;
+          }
+        }
+        /* JS fallback (layout adds this attribute when scroll-state queries
+           are unavailable). */
+        html[data-header-hidden] [data-gen-header],
+        html[data-header-hidden] [data-sticky-under-header] {
+          top: 0 !important;
+        }
+        /* If the header is revealed by keyboard focus while scrolled down,
+           keep in-page sticky bars directly beneath it. */
+        body:has([data-app-header]:focus-within) [data-gen-header],
+        body:has([data-app-header]:focus-within) [data-sticky-under-header] {
+          top: 3.5rem !important;
         }
       }
       [data-app-header][data-header-hidden]:not(:focus-within) {
@@ -209,12 +229,13 @@
       }
       @media (prefers-reduced-motion: reduce) {
         /* Keep the header pinned even when the scroll-state hide rule matches,
-           so section banners sit directly beneath it. */
+           so section banners and sub-navs sit directly beneath it. */
         [data-app-header] {
           transition-duration: 0.01ms;
           translate: 0 0 !important;
         }
-        [data-gen-header] {
+        [data-gen-header],
+        [data-sticky-under-header] {
           top: 3.5rem !important;
         }
       }

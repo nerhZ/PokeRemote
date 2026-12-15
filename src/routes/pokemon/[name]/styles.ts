@@ -272,6 +272,8 @@ export const styles = stylex.create({
   },
   sectionNav: {
     position: "sticky",
+    // Sits directly below the app header; app.html moves it to the viewport
+    // edge while the auto-hiding header is away.
     top: "3.5rem",
     zIndex: 12,
     display: "flex",
