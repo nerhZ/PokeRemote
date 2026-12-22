@@ -25,7 +25,7 @@ export const styles = stylex.create({
     borderColor: tokens.bd6,
     backgroundColor: tokens.surf3,
     padding: "0.5rem",
-    transitionProperty: "all",
+    transitionProperty: "translate",
     transitionTimingFunction: motion.easeStandard,
     transitionDuration: motion.durFast,
     translate: "0 0",

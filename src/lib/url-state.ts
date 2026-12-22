@@ -31,7 +31,7 @@ export function pageUrlSync(
      */
     pushMerged(params: URLSearchParams, deleteKeys: string[] = []) {
       // Prefer the target of an in-flight navigation so two query updates in
-      // quick succession merge instead of clobbering each other — but only
+      // quick succession merge instead of clobbering each other - but only
       // when that navigation targets the current page, never a nav away.
       const pendingSearch =
         navigating?.to?.url.pathname === page.url.pathname

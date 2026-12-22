@@ -406,7 +406,7 @@ export const COMMON_BATTLE_ITEMS: {
   {
     value: "loaded-dice",
     label: "Loaded Dice",
-    meta: "4–5 hits on multi-hit moves",
+    meta: "4-5 hits on multi-hit moves",
   },
   {
     value: "mental-herb",

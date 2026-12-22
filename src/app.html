@@ -394,24 +394,20 @@
         background-color: rgba(0, 0, 0, 0);
         overflow: hidden;
         overscroll-behavior: contain;
-        transition-property:
-          background-color, backdrop-filter, display, overlay;
+        transition-property: background-color, display, overlay;
         transition-duration: 0.2s;
         transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
         transition-behavior: allow-discrete;
       }
       dialog[data-modal="palette"][open]::backdrop {
-        background-color: rgba(0, 0, 0, 0.55);
-        backdrop-filter: blur(6px);
+        background-color: rgba(0, 0, 0, 0.58);
       }
       dialog[data-modal="drawer"][open]::backdrop {
-        background-color: rgba(0, 0, 0, 0.45);
-        backdrop-filter: blur(3px);
+        background-color: rgba(0, 0, 0, 0.48);
       }
       @starting-style {
         dialog[data-modal][open]::backdrop {
           background-color: rgba(0, 0, 0, 0);
-          backdrop-filter: blur(0px);
         }
       }
 

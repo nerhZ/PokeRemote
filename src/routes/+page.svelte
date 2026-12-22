@@ -1,8 +1,20 @@
+<script module lang="ts">
+  interface SavedWindow {
+    search: string;
+    count: number;
+  }
+
+  // Survives route changes in the SPA so returning from a detail page keeps
+  // enough cards mounted for the browser's scroll restoration to land at the
+  // previous card instead of clamping to the bottom of a short grid.
+  let savedWindow: SavedWindow | null = null;
+</script>
+
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { onMount, untrack } from "svelte";
+  import { flushSync, onMount, tick, untrack } from "svelte";
   import {
     getAllPokemonSummaries,
     type CachedPokemonSummary,
@@ -29,7 +41,6 @@
     getGeneration,
     generationShortLabel,
     spriteUrl,
-    tokenMatch,
     typeColor,
     typeTextForColor,
   } from "#lib/pokemon-types.js";
@@ -46,9 +57,9 @@
   import LoadProgress from "#lib/components/LoadProgress.svelte";
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import FilterChip from "#lib/components/FilterChip.svelte";
-  import Popover from "#lib/components/Popover.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import { dynamic } from "../lib/styles/dynamic.stylex";
+  import { styles as popoverStyles } from "../lib/components/Popover.styles";
   import { tokens } from "../lib/styles/tokens.stylex";
   import { styles } from "./home.styles";
 
@@ -65,6 +76,10 @@
   let favorites = $state<FavEntry[]>([]);
   let recent = $state<ReturnType<typeof getRecent>>([]);
   type SpecialFilter = "" | "legendary" | "mythical" | "non-legendary";
+  // Cards and table rows render in bounded chunks. The sentinel grows the
+  // window automatically before the user reaches the bottom, with an explicit
+  // button as the keyboard/assistive fallback.
+  const GRID_CHUNK = 100;
 
   const STAT_ROLES = [
     {
@@ -110,8 +125,59 @@
   let activeResists = $state<string[]>([]);
   let activeRoles = $state<RoleId[]>([]);
   let expandedId = $state<number | null>(null);
+  let formsPanelEl = $state<HTMLElement | null>(null);
+  let formsAnchorEl = $state<HTMLElement | null>(null);
+  let formsTriggerEl: HTMLElement | null = null;
+  let formsOpenSource: Element | null = null;
+  let suppressFormsTarget: Element | null = null;
+  let animateCards = $state(false);
+  let animateTimer: ReturnType<typeof setTimeout> | undefined;
+  let visibleCount = $state(restoreVisibleCount());
+  let loadMoreSentinel = $state<HTMLElement | null>(null);
 
   const sync = pageUrlSync("/");
+
+  function restoreVisibleCount(): number {
+    if (
+      typeof window !== "undefined" &&
+      savedWindow &&
+      savedWindow.search === window.location.search &&
+      Number.isFinite(savedWindow.count)
+    ) {
+      return Math.max(GRID_CHUNK, savedWindow.count);
+    }
+    return GRID_CHUNK;
+  }
+
+  function resetVisibleWindow() {
+    visibleCount = GRID_CHUNK;
+  }
+
+  function showMoreResults() {
+    if (shownCount >= filtered.length) return;
+    visibleCount = Math.min(filtered.length, shownCount + GRID_CHUNK);
+  }
+
+  function onTableScroll(e: Event) {
+    const el = e.currentTarget as HTMLElement;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 400) {
+      showMoreResults();
+    }
+  }
+
+  function clearSearch() {
+    searchQuery = "";
+    resetVisibleWindow();
+  }
+
+  function toggleFavoritesOnly() {
+    showFavoritesOnly = !showFavoritesOnly;
+    resetVisibleWindow();
+  }
+
+  $effect(() => {
+    savedWindow = { search: page.url.search, count: visibleCount };
+  });
 
   onMount(() => {
     favorites = getFavorites();
@@ -122,11 +188,31 @@
     // The global app-bar search streams into the Pokédex filter without a
     // navigation, so typing keeps focus in the header.
     function onGlobalSearch(e: Event) {
-      const q = (e as CustomEvent<string>).detail ?? "";
+      const q = ((e as CustomEvent<string>).detail ?? "").trim();
       lastQParam = q;
+      if (q === searchQuery) return;
       searchQuery = q;
+      resetVisibleWindow();
     }
     window.addEventListener("pokeremote:global-search", onGlobalSearch);
+
+    // Native find only searches mounted cards. Expand the window synchronously
+    // before the browser opens its find UI so it can still match off-window
+    // results, while normal browsing stays windowed.
+    function onFindShortcut(e: KeyboardEvent) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "f" &&
+        shownCount < filtered.length
+      ) {
+        flushSync(() => {
+          visibleCount = filtered.length;
+        });
+      }
+    }
+    window.addEventListener("keydown", onFindShortcut, true);
 
     let cancelled = false;
     getAllPokemonSummaries((done, total) => {
@@ -136,6 +222,13 @@
         if (cancelled) return;
         allPokemon = data;
         loadPhase = "ready";
+        // Staggered card entrance is an initial-load flourish only; replaying
+        // it on every filter change makes results look slow to appear.
+        animateCards = true;
+        animateTimer = setTimeout(() => {
+          animateCards = false;
+          animateTimer = undefined;
+        }, 1000);
       })
       .catch((e: any) => {
         if (cancelled) return;
@@ -145,7 +238,9 @@
 
     return () => {
       cancelled = true;
+      if (animateTimer !== undefined) clearTimeout(animateTimer);
       window.removeEventListener("pokeremote:global-search", onGlobalSearch);
+      window.removeEventListener("keydown", onFindShortcut, true);
     };
   });
 
@@ -218,6 +313,7 @@
 
   function setSortBy(next: string) {
     sortBy = next;
+    resetVisibleWindow();
     const param = next === "id-asc" ? "" : next;
     lastSortParam = param;
     const params = new URLSearchParams();
@@ -226,7 +322,9 @@
   }
 
   function setViewMode(next: "grid" | "compact" | "table") {
+    if (next === viewMode) return;
     viewMode = next;
+    resetVisibleWindow();
     const param = next === "grid" ? "" : next;
     lastViewParam = param;
     const params = new URLSearchParams();
@@ -262,6 +360,7 @@
 
   function setTypes(next: string[]) {
     activeTypes = next;
+    resetVisibleWindow();
     lastTypeParam = next.join(",");
     const params = new URLSearchParams();
     if (next.length) params.set("type", next.join(","));
@@ -271,6 +370,7 @@
 
   function setGens(next: string[]) {
     activeGens = next;
+    resetVisibleWindow();
     lastGenParam = next.map(generationShortLabel).join(",");
     const params = new URLSearchParams();
     if (next.length)
@@ -281,6 +381,7 @@
 
   function setSpecial(next: SpecialFilter) {
     special = next;
+    resetVisibleWindow();
     lastSpecialParam = next;
     const params = new URLSearchParams();
     if (next) params.set("special", next);
@@ -303,6 +404,7 @@
 
   function setResists(next: string[]) {
     activeResists = next;
+    resetVisibleWindow();
     lastResistsParam = next.join(",");
     const params = new URLSearchParams();
     if (next.length) params.set("resists", next.join(","));
@@ -322,6 +424,7 @@
 
   function setRoles(next: RoleId[]) {
     activeRoles = next;
+    resetVisibleWindow();
     lastRoleParam = next.join(",");
     const params = new URLSearchParams();
     if (next.length) params.set("role", next.join(","));
@@ -347,8 +450,75 @@
   function toggleForms(e: MouseEvent, id: number) {
     e.preventDefault();
     e.stopPropagation();
-    expandedId = expandedId === id ? null : id;
+    const trigger = e.currentTarget as HTMLElement;
+    if (expandedId === id) {
+      expandedId = null;
+      formsTriggerEl = null;
+      return;
+    }
+    expandedId = id;
+    formsTriggerEl = trigger;
+    formsAnchorEl = trigger.closest("article") as HTMLElement | null;
   }
+
+  // One shared popover handles every card's forms list. While it is open, a
+  // press on the same trigger light-dismisses natively; suppress the follow-up
+  // click so the toggle does not immediately reopen it.
+  function onGridPointerDownCapture(e: PointerEvent) {
+    if (expandedId == null) return;
+    if (formsPanelEl?.contains(e.target as Node)) return;
+    const trigger = (e.target as Element | null)?.closest(
+      "[data-popover-trigger]",
+    );
+    if (!trigger || trigger !== formsTriggerEl) {
+      suppressFormsTarget = null;
+      return;
+    }
+    suppressFormsTarget = trigger;
+    window.addEventListener(
+      "pointerup",
+      () => setTimeout(() => (suppressFormsTarget = null), 0),
+      { once: true },
+    );
+  }
+
+  function onGridClickCapture(e: MouseEvent) {
+    if (!suppressFormsTarget) return;
+    const target = e.target as Node | null;
+    const onTrigger =
+      !!target &&
+      (target === suppressFormsTarget || suppressFormsTarget.contains(target));
+    suppressFormsTarget = null;
+    if (!onTrigger) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  $effect(() => {
+    const el = formsPanelEl;
+    if (!el) return;
+    const source = formsAnchorEl ?? formsTriggerEl;
+    if (expandedId != null) {
+      if (el.matches(":popover-open") && formsOpenSource !== source) {
+        el.hidePopover();
+      }
+      if (!el.matches(":popover-open")) {
+        try {
+          (
+            el as unknown as {
+              showPopover(opts?: { source?: Element | null }): void;
+            }
+          ).showPopover({ source });
+        } catch {
+          el.showPopover();
+        }
+        formsOpenSource = source;
+      }
+    } else {
+      if (el.matches(":popover-open")) el.hidePopover();
+      formsOpenSource = null;
+    }
+  });
 
   function onFav(e: MouseEvent, p: CachedPokemonSummary) {
     e.preventDefault();
@@ -381,18 +551,39 @@
       e.ctrlKey ||
       e.shiftKey ||
       e.altKey ||
-      !armPokemonTransition(p.id)
+      !armPokemonTransition(p.id, p.name)
     )
       return;
+    // Remember the rendered window for this URL so browser back can restore
+    // the previous scroll position instead of clamping to a short grid.
+    savedWindow = {
+      search: page.url.search,
+      count: Math.min(visibleCount, filtered.length),
+    };
     const art = (e.currentTarget as HTMLElement)
       .closest("article")
       ?.querySelector<HTMLElement>("[data-card-art]");
     if (art) art.style.viewTransitionName = viewTransitionNameForPokemon(p.id);
   }
 
-  function jumpToGeneration(label: string) {
+  async function jumpToGeneration(label: string) {
     if (!label) return;
     const id = `gen-${generationShortLabel(label)}`;
+    // Jumping beyond the rendered window must first grow it through the target
+    // generation, since the cards above it are required for the scroll offset.
+    let preceding = 0;
+    let needed = visibleCount;
+    for (const group of gridGroups) {
+      if (group.id === id) {
+        needed = Math.max(needed, preceding + group.items.length);
+        break;
+      }
+      preceding += group.items.length;
+    }
+    if (needed > shownCount) {
+      visibleCount = Math.min(filtered.length, needed);
+      await tick();
+    }
     const el = document.getElementById(id);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     el?.scrollIntoView({
@@ -401,161 +592,191 @@
     });
   }
 
-  function applyFilters(
-    list: CachedPokemonSummary[],
+  type IndexedPokemon = {
+    p: CachedPokemonSummary;
+    nameLower: string;
+    idStr: string;
+    formsLower: string[];
+    resisted: Set<string>;
+    roles: Record<RoleId, boolean>;
+  };
+
+  const favoriteIds = $derived(new Set(favorites.map((f) => f.id)));
+
+  const searchTokens = $derived(
+    searchQuery.toLowerCase().split(/\s+/).filter(Boolean),
+  );
+
+  const index = $derived.by<IndexedPokemon[]>(() =>
+    allPokemon.map((p) => {
+      const types = p.types ?? [];
+      const resisted = new Set<string>();
+      if (types.length > 0) {
+        for (const atk of ALL_TYPES) {
+          let mult = 1;
+          for (const def of types) mult *= TYPE_CHART[atk]?.[def] ?? 1;
+          if (mult < 1) resisted.add(atk);
+        }
+      }
+      const roles = {} as Record<RoleId, boolean>;
+      for (const role of STAT_ROLES) roles[role.id] = role.test(p);
+      return {
+        p,
+        nameLower: p.name.toLowerCase(),
+        idStr: String(p.id),
+        formsLower: (p.forms ?? []).map((f) => f.name.toLowerCase()),
+        resisted,
+        roles,
+      };
+    }),
+  );
+
+  // Match the search index once per query. Every facet count below scans only
+  // these matches, and precomputed lowercase strings avoid per-item parsing.
+  const searchResult = $derived.by(() => {
+    if (searchTokens.length === 0) {
+      return { pool: index, ids: null as Set<number> | null };
+    }
+    const pool = index.filter((e) =>
+      searchTokens.every(
+        (token) =>
+          e.nameLower.includes(token) ||
+          e.idStr.includes(token) ||
+          e.formsLower.some((form) => form.includes(token)),
+      ),
+    );
+    return { pool, ids: new Set(pool.map((e) => e.p.id)) };
+  });
+
+  function matchesFacets(
+    e: IndexedPokemon,
     opts: {
       types?: string[];
       gens?: string[];
       resists?: string[];
       roles?: RoleId[];
-      search?: string;
       favs?: boolean;
       special?: SpecialFilter;
     },
-  ): CachedPokemonSummary[] {
-    const { types, gens, resists, roles, search, favs, special: sp } = opts;
-    let result = list;
-    if (favs) {
-      const favIds = new Set(favorites.map((f) => f.id));
-      result = result.filter((p) => favIds.has(p.id));
-    }
-    if (sp === "legendary") {
-      result = result.filter((p) => p.is_legendary);
-    } else if (sp === "mythical") {
-      result = result.filter((p) => p.is_mythical);
-    } else if (sp === "non-legendary") {
-      result = result.filter((p) => !p.is_legendary && !p.is_mythical);
-    }
-    if (types && types.length > 0) {
-      result = result.filter((p) => types.every((t) => p.types.includes(t)));
-    }
-    if (resists && resists.length > 0) {
-      result = result.filter(
-        (p) =>
-          p.types.length > 0 &&
-          resists.every(
-            (atk) =>
-              p.types.reduce((m, def) => m * (TYPE_CHART[atk]?.[def] ?? 1), 1) <
-              1,
-          ),
-      );
-    }
-    if (roles && roles.length > 0) {
-      result = result.filter((p) => roles.every((r) => ROLE_BY_ID[r].test(p)));
-    }
-    if (gens && gens.length > 0) {
-      result = result.filter((p) => gens.includes(p.gen));
-    }
-    if (search) {
-      result = result.filter((p) =>
-        tokenMatch(
-          search,
-          p.name,
-          p.id,
-          (p.forms || []).map((f) => f.name),
-        ),
-      );
-    }
-    return result;
+  ): boolean {
+    const { types, gens, resists, roles, favs, special: sp } = opts;
+    if (favs && !favoriteIds.has(e.p.id)) return false;
+    if (sp === "legendary" && !e.p.is_legendary) return false;
+    if (sp === "mythical" && !e.p.is_mythical) return false;
+    if (sp === "non-legendary" && (e.p.is_legendary || e.p.is_mythical))
+      return false;
+    if (types && types.length > 0 && !types.every((t) => e.p.types.includes(t)))
+      return false;
+    if (
+      resists &&
+      resists.length > 0 &&
+      (!e.p.types?.length || !resists.every((t) => e.resisted.has(t)))
+    )
+      return false;
+    if (roles && roles.length > 0 && !roles.every((r) => e.roles[r]))
+      return false;
+    if (gens && gens.length > 0 && !gens.includes(e.p.gen)) return false;
+    return true;
   }
-
-  let possibleTypes = $derived.by(() => {
-    const avail = new Set<string>();
-    for (const p of applyFilters(allPokemon, {
-      types: activeTypes,
-      gens: activeGens,
-      resists: activeResists,
-      roles: activeRoles,
-      search: searchQuery,
-      favs: showFavoritesOnly,
-      special,
-    })) {
-      for (const t of p.types ?? []) avail.add(t);
-    }
-    return avail;
-  });
-
-  let possibleGens = $derived.by(() => {
-    const avail = new Set<string>();
-    for (const p of applyFilters(allPokemon, {
-      types: activeTypes,
-      resists: activeResists,
-      roles: activeRoles,
-      search: searchQuery,
-      favs: showFavoritesOnly,
-      special,
-    })) {
-      avail.add(p.gen);
-    }
-    return avail;
-  });
 
   let typeCounts = $derived.by(() => {
     const counts: Record<string, number> = {};
+    for (const t of ALL_TYPES) counts[t] = 0;
     if (loadPhase !== "ready") return counts;
-    for (const t of ALL_TYPES) {
-      counts[t] = applyFilters(allPokemon, {
-        types: activeTypes.includes(t) ? activeTypes : [...activeTypes, t],
-        gens: activeGens,
-        resists: activeResists,
-        roles: activeRoles,
-        search: searchQuery,
-        favs: showFavoritesOnly,
-        special,
-      }).length;
+    for (const e of searchResult.pool) {
+      if (
+        !matchesFacets(e, {
+          gens: activeGens,
+          resists: activeResists,
+          roles: activeRoles,
+          favs: showFavoritesOnly,
+          special,
+        })
+      )
+        continue;
+      if (
+        activeTypes.length > 0 &&
+        !activeTypes.every((t) => e.p.types.includes(t))
+      )
+        continue;
+      for (const t of e.p.types ?? []) counts[t] = (counts[t] ?? 0) + 1;
     }
     return counts;
   });
+
+  let possibleTypes = $derived(
+    new Set(ALL_TYPES.filter((t) => (typeCounts[t] ?? 0) > 0)),
+  );
 
   let genCounts = $derived.by(() => {
     const counts: Record<string, number> = {};
+    for (const gen of GEN_RANGES) counts[gen.label] = 0;
     if (loadPhase !== "ready") return counts;
-    for (const gen of GEN_RANGES) {
-      counts[gen.label] = applyFilters(allPokemon, {
-        types: activeTypes,
-        gens: [gen.label],
-        resists: activeResists,
-        roles: activeRoles,
-        search: searchQuery,
-        favs: showFavoritesOnly,
-        special,
-      }).length;
+    for (const e of searchResult.pool) {
+      if (
+        !matchesFacets(e, {
+          types: activeTypes,
+          resists: activeResists,
+          roles: activeRoles,
+          favs: showFavoritesOnly,
+          special,
+        })
+      )
+        continue;
+      counts[e.p.gen] = (counts[e.p.gen] ?? 0) + 1;
     }
     return counts;
   });
 
+  let possibleGens = $derived(
+    new Set(
+      GEN_RANGES.map((gen) => gen.label).filter(
+        (label) => (genCounts[label] ?? 0) > 0,
+      ),
+    ),
+  );
+
   let specialCounts = $derived.by(() => {
-    const counts: Record<string, number> = {};
+    const counts = { legendary: 0, mythical: 0, "non-legendary": 0 };
     if (loadPhase !== "ready") return counts;
-    for (const s of ["legendary", "mythical", "non-legendary"] as const) {
-      counts[s] = applyFilters(allPokemon, {
-        types: activeTypes,
-        gens: activeGens,
-        resists: activeResists,
-        roles: activeRoles,
-        search: searchQuery,
-        favs: showFavoritesOnly,
-        special: s,
-      }).length;
+    for (const e of searchResult.pool) {
+      if (
+        !matchesFacets(e, {
+          types: activeTypes,
+          gens: activeGens,
+          resists: activeResists,
+          roles: activeRoles,
+          favs: showFavoritesOnly,
+        })
+      )
+        continue;
+      if (e.p.is_legendary) counts.legendary++;
+      if (e.p.is_mythical) counts.mythical++;
+      if (!e.p.is_legendary && !e.p.is_mythical) counts["non-legendary"]++;
     }
     return counts;
   });
 
   let roleCounts = $derived.by(() => {
     const counts = {} as Record<RoleId, number>;
+    for (const role of STAT_ROLES) counts[role.id] = 0;
     if (loadPhase !== "ready") return counts;
-    for (const r of STAT_ROLES) {
-      counts[r.id] = applyFilters(allPokemon, {
-        types: activeTypes,
-        gens: activeGens,
-        resists: activeResists,
-        roles: activeRoles.includes(r.id)
-          ? activeRoles
-          : [...activeRoles, r.id],
-        search: searchQuery,
-        favs: showFavoritesOnly,
-        special,
-      }).length;
+    for (const e of searchResult.pool) {
+      if (
+        !matchesFacets(e, {
+          types: activeTypes,
+          gens: activeGens,
+          resists: activeResists,
+          favs: showFavoritesOnly,
+          special,
+        })
+      )
+        continue;
+      if (activeRoles.length > 0 && !activeRoles.every((r) => e.roles[r]))
+        continue;
+      for (const role of STAT_ROLES) {
+        if (e.roles[role.id]) counts[role.id]++;
+      }
     }
     return counts;
   });
@@ -581,16 +802,16 @@
     moves: (p) => p.moves_count ?? 0,
   };
 
-  function sortPokemon(
-    list: CachedPokemonSummary[],
+  function sortIndexedPokemon(
+    list: IndexedPokemon[],
     sort: string,
-  ): CachedPokemonSummary[] {
-    if (sort === "id-asc") return list.toSorted((a, b) => a.id - b.id);
-    if (sort === "id-desc") return list.toSorted((a, b) => b.id - a.id);
+  ): IndexedPokemon[] {
+    if (sort === "id-asc") return list.toSorted((a, b) => a.p.id - b.p.id);
+    if (sort === "id-desc") return list.toSorted((a, b) => b.p.id - a.p.id);
     if (sort === "name-asc")
-      return list.toSorted((a, b) => a.name.localeCompare(b.name));
+      return list.toSorted((a, b) => a.p.name.localeCompare(b.p.name));
     if (sort === "name-desc")
-      return list.toSorted((a, b) => b.name.localeCompare(a.name));
+      return list.toSorted((a, b) => b.p.name.localeCompare(a.p.name));
     const dash = sort.lastIndexOf("-");
     if (dash > 0) {
       const metric = sort.slice(0, dash);
@@ -599,27 +820,40 @@
       if (getVal) {
         return list.toSorted(
           (a, b) =>
-            (dir === "desc" ? getVal(b) - getVal(a) : getVal(a) - getVal(b)) ||
-            a.id - b.id,
+            (dir === "desc"
+              ? getVal(b.p) - getVal(a.p)
+              : getVal(a.p) - getVal(b.p)) || a.p.id - b.p.id,
         );
       }
     }
     return list;
   }
 
-  let preSearchSorted = $derived.by(() =>
-    sortPokemon(
-      applyFilters(allPokemon, {
-        types: activeTypes,
-        gens: activeGens,
-        resists: activeResists,
-        roles: activeRoles,
-        favs: showFavoritesOnly,
-        special,
-      }),
+  type GridGroup = {
+    id: string;
+    label: string;
+    region: string;
+    items: CachedPokemonSummary[];
+    total: number;
+  };
+
+  let preSearchEntries = $derived.by(() =>
+    sortIndexedPokemon(
+      index.filter((e) =>
+        matchesFacets(e, {
+          types: activeTypes,
+          gens: activeGens,
+          resists: activeResists,
+          roles: activeRoles,
+          favs: showFavoritesOnly,
+          special,
+        }),
+      ),
       sortBy,
     ),
   );
+
+  let preSearchSorted = $derived(preSearchEntries.map((e) => e.p));
 
   let rankMap = $derived.by(() => {
     const map = new Map<number, number>();
@@ -628,8 +862,51 @@
   });
 
   let filtered = $derived.by(() => {
-    if (!searchQuery) return preSearchSorted;
-    return applyFilters(preSearchSorted, { search: searchQuery });
+    const ids = searchResult.ids;
+    const entries = ids
+      ? preSearchEntries.filter((e) => ids.has(e.p.id))
+      : preSearchEntries;
+    return entries.map((e) => e.p);
+  });
+
+  let shownCount = $derived(Math.min(visibleCount, filtered.length));
+
+  let visibleRows = $derived(filtered.slice(0, shownCount));
+
+  let displayIndexMap = $derived.by(() => {
+    const map = new Map<number, number>();
+    filtered.forEach((p, idx) => map.set(p.id, idx));
+    return map;
+  });
+
+  let expandedPokemon = $derived(
+    expandedId == null || viewMode === "table"
+      ? null
+      : (visibleRows.find((p) => p.id === expandedId) ?? null),
+  );
+
+  $effect(() => {
+    if (expandedId != null && expandedPokemon == null) {
+      expandedId = null;
+      formsTriggerEl = null;
+    }
+  });
+
+  // Grow the rendered window before the sentinel reaches the viewport. The
+  // effect re-observes after each chunk, so it keeps filling until the page is
+  // scrollable again or every result is loaded.
+  $effect(() => {
+    const el = loadMoreSentinel;
+    if (!el || loadPhase !== "ready" || shownCount >= filtered.length) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) showMoreResults();
+      },
+      { rootMargin: "800px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
   });
 
   function toggleStatSort(stat: string) {
@@ -680,31 +957,60 @@
   // When sorted by dex number, split the grid into sticky generation sections
   // so 1,025 cards become scannable instead of one endless wall. Descending
   // dex order reverses the sections so the visible order matches the sort.
-  let gridGroups = $derived.by(() => {
+  let gridGroups = $derived.by<GridGroup[]>(() => {
     if (!isDexOrder)
-      return [{ id: "all", label: "", region: "", items: filtered }];
-    const groups: {
-      id: string;
-      label: string;
-      region: string;
-      items: CachedPokemonSummary[];
-    }[] = [];
+      return [
+        {
+          id: "all",
+          label: "",
+          region: "",
+          items: filtered,
+          total: filtered.length,
+        },
+      ];
+    const byGen = new Map<string, CachedPokemonSummary[]>();
+    for (const p of filtered) {
+      let bucket = byGen.get(p.gen);
+      if (!bucket) {
+        bucket = [];
+        byGen.set(p.gen, bucket);
+      }
+      bucket.push(p);
+    }
+    const groups: GridGroup[] = [];
     const gens = sortBy === "id-desc" ? [...GEN_RANGES].reverse() : GEN_RANGES;
     for (const gen of gens) {
-      const items = filtered.filter((p) => p.gen === gen.label);
-      if (!items.length) continue;
+      const items = byGen.get(gen.label);
+      if (!items?.length) continue;
       const short = generationShortLabel(gen.label);
       groups.push({
         id: `gen-${short}`,
         label: `Gen ${short}`,
         region: gen.label.match(/\(([^)]+)\)/)?.[1] ?? "",
         items,
+        total: items.length,
       });
     }
     return groups;
   });
 
+  let windowedGridGroups = $derived.by<GridGroup[]>(() => {
+    let remaining = shownCount;
+    const groups: GridGroup[] = [];
+    for (const group of gridGroups) {
+      if (remaining <= 0) break;
+      const items =
+        group.items.length > remaining
+          ? group.items.slice(0, remaining)
+          : group.items;
+      remaining -= items.length;
+      groups.push({ ...group, items });
+    }
+    return groups;
+  });
+
   function resetFilters() {
+    resetVisibleWindow();
     searchQuery = "";
     showFavoritesOnly = false;
     activeTypes = [];
@@ -740,10 +1046,14 @@
 </script>
 
 <svelte:head>
-  <title>Pokédex — PokéRemote</title>
+  <title>Pokédex - PokéRemote</title>
 </svelte:head>
 
-<div {...stylex.attrs(styles.root)}>
+<div
+  {...stylex.attrs(styles.root)}
+  onpointerdowncapture={onGridPointerDownCapture}
+  onclickcapture={onGridClickCapture}
+>
   <h1 data-sr-only>Pokédex</h1>
   <div {...stylex.attrs(styles.container)}>
     <!-- Search & filter toolbar -->
@@ -774,13 +1084,14 @@
           placeholder="Search Pokémon name, form, or #..."
           aria-label="Search Pokémon by name or number"
           bind:value={searchQuery}
+          oninput={resetVisibleWindow}
           {...stylex.attrs(styles.searchInput)}
         />
         {#if searchQuery}
           <button
             type="button"
             data-hit-expand
-            onclick={() => (searchQuery = "")}
+            onclick={clearSearch}
             aria-label="Clear search"
             {...stylex.attrs(styles.searchClearBtn)}
           >
@@ -811,7 +1122,7 @@
 
         <button
           type="button"
-          onclick={() => (showFavoritesOnly = !showFavoritesOnly)}
+          onclick={toggleFavoritesOnly}
           aria-pressed={showFavoritesOnly}
           aria-label={showFavoritesOnly
             ? "Show all Pokémon (favorites filter is on)"
@@ -985,7 +1296,7 @@
         {#if searchQuery}
           <button
             type="button"
-            onclick={() => (searchQuery = "")}
+            onclick={clearSearch}
             aria-label={`Clear search ${searchQuery}`}
             {...stylex.attrs(styles.activeFilterChip)}
           >
@@ -1035,7 +1346,7 @@
         {#if showFavoritesOnly}
           <button
             type="button"
-            onclick={() => (showFavoritesOnly = false)}
+            onclick={toggleFavoritesOnly}
             aria-label="Remove favorites filter"
             {...stylex.attrs(styles.activeFilterChip)}
           >
@@ -1269,6 +1580,7 @@
             tabindex="0"
             role="region"
             aria-label="Pokémon stats table"
+            onscroll={onTableScroll}
             {...stylex.attrs(styles.tableWrap)}
           >
             <table {...stylex.attrs(styles.table)}>
@@ -1343,7 +1655,7 @@
                 </tr>
               </thead>
               <tbody>
-                {#each filtered as p, i (p.id)}
+                {#each visibleRows as p, i (p.id)}
                   {@const inDock = teamDock.has(p.id)}
                   {@const rank = rankMap.get(p.id) ?? i + 1}
                   {@const topPct = Math.max(
@@ -1457,7 +1769,7 @@
               viewMode === "compact" && styles.gridCompact,
             )}
           >
-            {#each gridGroups as group (group.id)}
+            {#each windowedGridGroups as group (group.id)}
               {#if group.label}
                 <h2
                   id={group.id}
@@ -1473,226 +1785,254 @@
                     >
                   {/if}
                   <span {...stylex.attrs(styles.genHeaderCount)}
-                    >{group.items.length} shown</span
+                    >{group.total} shown</span
                   >
                 </h2>
               {/if}
               {#each group.items as p (p.id)}
-                {@const i = (rankMap.get(p.id) ?? 1) - 1}
+                {@const i = displayIndexMap.get(p.id) ?? 0}
                 {@const primaryColor = typeColor(p.types)}
-                {@const fav = favorites.some((f) => f.id === p.id)}
+                {@const fav = favoriteIds.has(p.id)}
                 {@const inDock = teamDock.has(p.id)}
                 {@const forms = p.forms || []}
                 {@const hasForms = (p.form_count ?? forms.length) > 1}
-                <Popover
-                  open={hasForms && expandedId === p.id}
-                  align="end"
-                  defer={i >= 20
+                <article
+                  data-defer={i >= 20
                     ? viewMode === "compact"
                       ? "compact"
                       : "card"
                     : undefined}
-                  onClose={() => {
-                    if (expandedId === p.id) expandedId = null;
-                  }}
-                  panelSx={styles.formsPanel}
+                  {...stylex.attrs(
+                    shared.pokeCard,
+                    i < 20 && animateCards && shared.cardEnter,
+                    stylex.defaultMarker(),
+                    i < 20 &&
+                      animateCards &&
+                      dynamic.animationDelay(`${Math.min(i, 12) * 25}ms`),
+                  )}
                 >
-                  {#snippet trigger()}
-                    <article
+                  <div
+                    data-card-art
+                    {...stylex.attrs(
+                      styles.cardImageWrap,
+                      viewMode === "compact" && styles.cardImageWrapCompact,
+                    )}
+                  >
+                    <PokemonImage
+                      src={p.image}
+                      id={p.id}
+                      alt={p.name}
+                      sx={[
+                        styles.cardImage,
+                        spriteMode.active
+                          ? styles.cardImageActive
+                          : styles.cardImageFit,
+                      ]}
+                    />
+                    <span
                       {...stylex.attrs(
-                        shared.pokeCard,
-                        shared.cardEnter,
-                        stylex.defaultMarker(),
-                        dynamic.animationDelay(`${Math.min(i, 12) * 25}ms`),
-                      )}
+                        styles.idBadge,
+                        dynamic.color(typeTextForColor(primaryColor)),
+                      )}>{formatId(p.id)}</span
                     >
-                      <div
-                        data-card-art
+                    <div {...stylex.attrs(styles.cardActionCol)}>
+                      <button
+                        type="button"
+                        data-hit-expand
+                        onclick={(e) => onFav(e, p)}
                         {...stylex.attrs(
-                          styles.cardImageWrap,
-                          viewMode === "compact" && styles.cardImageWrapCompact,
+                          styles.cardIconBtn,
+                          fav && styles.favActive,
                         )}
+                        aria-label={fav ? "Remove favorite" : "Add favorite"}
+                        title={fav ? "Remove favorite" : "Add favorite"}
                       >
-                        <PokemonImage
-                          src={p.image}
-                          id={p.id}
-                          alt={p.name}
-                          sx={[
-                            styles.cardImage,
-                            spriteMode.active
-                              ? styles.cardImageActive
-                              : styles.cardImageFit,
-                          ]}
-                        />
-                        <span
-                          {...stylex.attrs(
-                            styles.idBadge,
-                            dynamic.color(typeTextForColor(primaryColor)),
-                          )}>{formatId(p.id)}</span
+                        <Icon name={fav ? "star-filled" : "star"} size="xs" />
+                      </button>
+                      <button
+                        type="button"
+                        data-hit-expand
+                        onclick={(e) => onInspect(e, p.name)}
+                        {...stylex.attrs(
+                          styles.cardIconBtn,
+                          styles.cardInspectBtn,
+                        )}
+                        aria-label={`Quick inspect ${formatName(p.name)}`}
+                        title="Quick inspect (or Shift+Click any Pokémon)"
+                      >
+                        <Icon name="eye" size="xs" />
+                      </button>
+                      <button
+                        type="button"
+                        data-hit-expand
+                        onclick={(e) => onDock(e, p)}
+                        {...stylex.attrs(
+                          styles.cardIconBtn,
+                          inDock && styles.dockActive,
+                        )}
+                        aria-label={inDock
+                          ? "Remove from team tray"
+                          : "Add to team tray"}
+                        title={inDock
+                          ? "Remove from team tray"
+                          : "Add to team tray"}
+                      >
+                        <Icon name={inDock ? "check" : "plus"} size="xs" />
+                      </button>
+                    </div>
+                    {#if p.is_legendary}
+                      <span
+                        {...stylex.attrs(
+                          styles.specialPip,
+                          shared.legendaryBadge,
+                        )}>LEG</span
+                      >
+                    {:else if p.is_mythical}
+                      <span
+                        {...stylex.attrs(
+                          styles.specialPip,
+                          shared.mythicalBadge,
+                        )}>MYTH</span
+                      >
+                    {/if}
+                    {#if hasForms}
+                      <button
+                        type="button"
+                        data-hit-expand
+                        data-popover-trigger
+                        aria-expanded={expandedId === p.id}
+                        onclick={(e) => toggleForms(e, p.id)}
+                        {...stylex.attrs(styles.formsBtn)}
+                        >{forms.length} forms {expandedId === p.id
+                          ? "▴"
+                          : "▾"}</button
+                      >
+                    {/if}
+                  </div>
+                  <div
+                    {...stylex.attrs(
+                      styles.cardBody,
+                      viewMode === "compact" && styles.cardBodyCompact,
+                    )}
+                  >
+                    <div {...stylex.attrs(styles.cardHeadRow)}>
+                      <h3 {...stylex.attrs(styles.cardName)}>
+                        <a
+                          href={resolve(`pokemon/${p.name}`)}
+                          data-card-link
+                          onclick={(e) => onCardOpen(e, p)}
+                          title={p.bst
+                            ? `${formatName(p.name)} · BST ${p.bst}`
+                            : formatName(p.name)}
+                          {...stylex.attrs(styles.cardLink)}
                         >
-                        <div {...stylex.attrs(styles.cardActionCol)}>
-                          <button
-                            type="button"
-                            data-hit-expand
-                            onclick={(e) => onFav(e, p)}
-                            {...stylex.attrs(
-                              styles.cardIconBtn,
-                              fav && styles.favActive,
-                            )}
-                            aria-label={fav
-                              ? "Remove favorite"
-                              : "Add favorite"}
-                            title={fav ? "Remove favorite" : "Add favorite"}
+                          <span {...stylex.attrs(styles.cardNameText)}
+                            >{formatName(p.name)}</span
                           >
-                            <Icon
-                              name={fav ? "star-filled" : "star"}
-                              size="xs"
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            data-hit-expand
-                            onclick={(e) => onInspect(e, p.name)}
-                            {...stylex.attrs(
-                              styles.cardIconBtn,
-                              styles.cardInspectBtn,
-                            )}
-                            aria-label={`Quick inspect ${formatName(p.name)}`}
-                            title="Quick inspect (or Shift+Click any Pokémon)"
-                          >
-                            <Icon name="eye" size="xs" />
-                          </button>
-                          <button
-                            type="button"
-                            data-hit-expand
-                            onclick={(e) => onDock(e, p)}
-                            {...stylex.attrs(
-                              styles.cardIconBtn,
-                              inDock && styles.dockActive,
-                            )}
-                            aria-label={inDock
-                              ? "Remove from team tray"
-                              : "Add to team tray"}
-                            title={inDock
-                              ? "Remove from team tray"
-                              : "Add to team tray"}
-                          >
-                            <Icon name={inDock ? "check" : "plus"} size="xs" />
-                          </button>
-                        </div>
-                        {#if p.is_legendary}
-                          <span
-                            {...stylex.attrs(
-                              styles.specialPip,
-                              shared.legendaryBadge,
-                            )}>LEG</span
-                          >
-                        {:else if p.is_mythical}
-                          <span
-                            {...stylex.attrs(
-                              styles.specialPip,
-                              shared.mythicalBadge,
-                            )}>MYTH</span
-                          >
-                        {/if}
-                        {#if hasForms}
-                          <button
-                            type="button"
-                            data-hit-expand
-                            data-popover-trigger
-                            aria-expanded={expandedId === p.id}
-                            onclick={(e) => toggleForms(e, p.id)}
-                            {...stylex.attrs(styles.formsBtn)}
-                            >{forms.length} forms {expandedId === p.id
-                              ? "▴"
-                              : "▾"}</button
-                          >
-                        {/if}
-                      </div>
-                      <div
+                        </a>
+                      </h3>
+                    </div>
+                    <div {...stylex.attrs(styles.typeRow)}>
+                      {#each p.types || [] as type}
+                        <span {...stylex.attrs(styles.typeBadgeWrap)}>
+                          <TypeBadge
+                            {type}
+                            size="xs"
+                            focusable={false}
+                            link={false}
+                          />
+                        </span>
+                      {/each}
+                      <span
                         {...stylex.attrs(
-                          styles.cardBody,
-                          viewMode === "compact" && styles.cardBodyCompact,
-                        )}
+                          shared.grow,
+                          styles.genBadge,
+                          dynamic.background(`${primaryColor}2b`),
+                        )}>{generationShortLabel(getGeneration(p.id))}</span
                       >
-                        <div {...stylex.attrs(styles.cardHeadRow)}>
-                          <h3 {...stylex.attrs(styles.cardName)}>
-                            <a
-                              href={resolve(`pokemon/${p.name}`)}
-                              data-card-link
-                              onclick={(e) => onCardOpen(e, p)}
-                              title={p.bst
-                                ? `${formatName(p.name)} · BST ${p.bst}`
-                                : formatName(p.name)}
-                              {...stylex.attrs(styles.cardLink)}
-                            >
-                              <span {...stylex.attrs(styles.cardNameText)}
-                                >{formatName(p.name)}</span
-                              >
-                            </a>
-                          </h3>
-                        </div>
-                        <div {...stylex.attrs(styles.typeRow)}>
-                          {#each p.types || [] as type}
-                            <span {...stylex.attrs(styles.typeBadgeWrap)}>
-                              <TypeBadge
-                                {type}
-                                size="xs"
-                                focusable={false}
-                                link={false}
-                              />
-                            </span>
-                          {/each}
-                          <span
-                            {...stylex.attrs(
-                              shared.grow,
-                              styles.genBadge,
-                              dynamic.background(`${primaryColor}2b`),
-                            )}>{generationShortLabel(getGeneration(p.id))}</span
-                          >
-                        </div>
-                      </div>
-                      <div
-                        {...stylex.attrs(
-                          shared.typeEdge,
-                          dynamic.background(
-                            `linear-gradient(90deg, ${primaryColor}, ${TYPE_COLORS[p.types?.[1]] || primaryColor})`,
-                          ),
-                        )}
-                      ></div>
-                    </article>
-                  {/snippet}
-                  {#snippet panel()}
-                    {#each forms as form}
-                      <a
-                        href={resolve(`pokemon/${form.name}`)}
-                        {...stylex.attrs(styles.formLink)}
-                      >
-                        <PokemonImage
-                          src={form.image}
-                          id={form.id}
-                          alt={form.name}
-                          sx={styles.formImage}
-                        />
-                        <div {...stylex.attrs(styles.formBody)}>
-                          <div {...stylex.attrs(styles.formName)}>
-                            {formLabel(form.name, p.name)}
-                          </div>
-                          <div {...stylex.attrs(styles.formMeta)}>
-                            {formatId(form.id)}{form.is_default
-                              ? " · default"
-                              : ""}
-                          </div>
-                        </div>
-                      </a>
-                    {/each}
-                  {/snippet}
-                </Popover>
+                    </div>
+                  </div>
+                  <div
+                    {...stylex.attrs(
+                      shared.typeEdge,
+                      dynamic.background(
+                        `linear-gradient(90deg, ${primaryColor}, ${TYPE_COLORS[p.types?.[1]] || primaryColor})`,
+                      ),
+                    )}
+                  ></div>
+                </article>
               {/each}
             {/each}
           </div>
         {/if}
+
+        {#if loadPhase === "ready" && filtered.length > shownCount}
+          <div {...stylex.attrs(styles.pagination)}>
+            <button
+              type="button"
+              onclick={showMoreResults}
+              {...stylex.attrs(styles.showMoreBtn)}
+            >
+              Show {Math.min(
+                GRID_CHUNK,
+                filtered.length - shownCount,
+              ).toLocaleString()}
+              more
+            </button>
+            <span {...stylex.attrs(styles.paginationMeta)}>
+              Showing {shownCount.toLocaleString()} of
+              {filtered.length.toLocaleString()}
+            </span>
+          </div>
+          {#if viewMode !== "table"}
+            <div
+              bind:this={loadMoreSentinel}
+              aria-hidden="true"
+              {...stylex.attrs(styles.loadMoreSentinel)}
+            ></div>
+          {/if}
+        {/if}
       </div>
     </div>
+  </div>
+
+  <div
+    bind:this={formsPanelEl}
+    popover="auto"
+    data-popover="anchored-end"
+    ontoggle={(e) => {
+      if (e.newState !== "closed" || expandedId == null) return;
+      // A queued close from the previous card can arrive after another card's
+      // panel has already reopened; ignore it while the panel is open.
+      if (formsPanelEl?.matches(":popover-open")) return;
+      expandedId = null;
+      formsTriggerEl = null;
+      formsOpenSource = null;
+    }}
+    {...stylex.attrs(popoverStyles.panel, styles.formsPanel)}
+  >
+    {#if expandedPokemon}
+      {#each expandedPokemon.forms as form}
+        <a
+          href={resolve(`pokemon/${form.name}`)}
+          {...stylex.attrs(styles.formLink)}
+        >
+          <PokemonImage
+            src={form.image}
+            id={form.id}
+            alt={form.name}
+            sx={styles.formImage}
+          />
+          <div {...stylex.attrs(styles.formBody)}>
+            <div {...stylex.attrs(styles.formName)}>
+              {formLabel(form.name, expandedPokemon.name)}
+            </div>
+            <div {...stylex.attrs(styles.formMeta)}>
+              {formatId(form.id)}{form.is_default ? " · default" : ""}
+            </div>
+          </div>
+        </a>
+      {/each}
+    {/if}
   </div>
 </div>

@@ -28,7 +28,7 @@ export const styles = stylex.create({
     fontWeight: 900,
     letterSpacing: "0.05em",
     textTransform: "uppercase",
-    transitionProperty: "all",
+    transitionProperty: "opacity",
     transitionTimingFunction: motion.easeStandard,
     transitionDuration: motion.durFast,
     opacity: 0.55,

@@ -40,7 +40,7 @@
       {formatName(move.name)}
     </div>
     <div {...stylex.attrs(styles.line)}>
-      Pow {move.power ?? "—"} / Acc {move.accuracy ?? "—"} / PP {move.pp ?? "—"}
+      Pow {move.power ?? "-"} / Acc {move.accuracy ?? "-"} / PP {move.pp ?? "-"}
     </div>
     {#if move.effect}
       <div {...stylex.attrs(styles.effect)}>{move.effect}</div>

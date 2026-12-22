@@ -168,8 +168,7 @@ export const styles = stylex.create({
     borderBottomWidth: 1,
     borderBottomStyle: "solid",
     borderBottomColor: tokens.border,
-    backgroundColor: `color-mix(in srgb, ${tokens.bg} 90%, transparent)`,
-    backdropFilter: "blur(12px)",
+    backgroundColor: `color-mix(in srgb, ${tokens.bg} 96%, transparent)`,
   },
   topBar: {
     display: "flex",

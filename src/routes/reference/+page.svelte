@@ -38,7 +38,7 @@
 </script>
 
 <svelte:head>
-  <title>{tabTitle} — Moves, Abilities &amp; Items — PokéRemote</title>
+  <title>{tabTitle} - Moves, Abilities &amp; Items - PokéRemote</title>
 </svelte:head>
 
 <div {...stylex.attrs(shared.toolShell)}>
@@ -47,7 +47,7 @@
       Moves, Abilities &amp; Items
     </h1>
     <p {...stylex.attrs(shared.toolHeroText)}>
-      Search and browse every move, ability, and item — filter the list, check
+      Search and browse every move, ability, and item - filter the list, check
       battle stats, and inspect which Pokémon learn or use them.
     </p>
   </div>

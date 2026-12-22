@@ -589,7 +589,7 @@
 
       {#if comboMoves.length === 0}
         <p {...stylex.attrs(styles.comboHint)}>
-          Pick 2–4 moves above or use "+ Combo" on any move row below.
+          Pick 2-4 moves above or use "+ Combo" on any move row below.
         </p>
       {:else if comboLoading}
         <div {...stylex.attrs(styles.comboLoading)}>
@@ -605,7 +605,7 @@
             .map(formatName)
             .join(" + ")}
           {#if comboMoves.length === 1}
-            — add another move to intersect
+            - add another move to intersect
           {/if}
         </div>
         {#if comboLearners.length === 0}
@@ -735,19 +735,19 @@
               {@render classBadge(m)}
             </div>
             <div role="cell" {...stylex.attrs(styles.numCell)}>
-              {m.power ?? "—"}
+              {m.power ?? "-"}
             </div>
             <div role="cell" {...stylex.attrs(styles.numCell)}>
-              {m.accuracy != null ? `${m.accuracy}%` : "—"}
+              {m.accuracy != null ? `${m.accuracy}%` : "-"}
             </div>
             <div role="cell" {...stylex.attrs(styles.numCell)}>
-              {m.pp ?? "—"}
+              {m.pp ?? "-"}
             </div>
             <div role="cell" {...stylex.attrs(styles.effectCell)}>
               {#if m.effect}
                 <p {...stylex.attrs(styles.effect)}>{m.effect}</p>
               {:else}
-                <span {...stylex.attrs(styles.effectMissing)}>—</span>
+                <span {...stylex.attrs(styles.effectMissing)}>-</span>
               {/if}
             </div>
             <div role="cell" {...stylex.attrs(styles.actionsCell)}>
@@ -772,17 +772,17 @@
         <div {...stylex.attrs(styles.mobileStats)}>
           <span>
             <span {...stylex.attrs(styles.statLabel)}>Pow</span>
-            <span {...stylex.attrs(styles.statValue)}>{m.power ?? "—"}</span>
+            <span {...stylex.attrs(styles.statValue)}>{m.power ?? "-"}</span>
           </span>
           <span>
             <span {...stylex.attrs(styles.statLabel)}>Acc</span>
             <span {...stylex.attrs(styles.statValue)}>
-              {m.accuracy != null ? `${m.accuracy}%` : "—"}
+              {m.accuracy != null ? `${m.accuracy}%` : "-"}
             </span>
           </span>
           <span>
             <span {...stylex.attrs(styles.statLabel)}>PP</span>
-            <span {...stylex.attrs(styles.statValue)}>{m.pp ?? "—"}</span>
+            <span {...stylex.attrs(styles.statValue)}>{m.pp ?? "-"}</span>
           </span>
         </div>
         {#if m.effect}
@@ -801,7 +801,7 @@
         type="button"
         onclick={loadMore}
         {...stylex.attrs(styles.retryButton)}
-        >Couldn't load more moves — retry</button
+        >Couldn't load more moves - retry</button
       >
     {:else if canShowMore}
       <button

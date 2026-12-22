@@ -35,8 +35,8 @@
   import { pageLoading } from "#lib/loading-state.svelte.js";
   import { flashCopy, tabListKeydown, type CopyStatus } from "#lib/utils.js";
   import {
-    consumePokemonTransition,
     signalPokemonTransitionReady,
+    takePokemonTransition,
     viewTransitionNameForPokemon,
   } from "#lib/view-transition.js";
   import { toast } from "#lib/toast.svelte.js";
@@ -85,6 +85,7 @@
   let moreOpen = $state(false);
   let dexOpen = $state(false);
   let detailRetry = $state(0);
+  let movesSectionEl = $state<HTMLElement | null>(null);
 
   function retryDetail() {
     error = null;
@@ -98,7 +99,8 @@
     // Reading the retry token lets the Retry action re-run this load.
     void detailRetry;
     if (!name) return;
-    if (untrack(() => loadedName) !== name) {
+    const isNewSpecies = untrack(() => loadedName) !== name;
+    if (isNewSpecies) {
       pokemon = null;
       loadedName = name;
       // Stop audio and floating panels from the previous species; the
@@ -122,6 +124,11 @@
       moveClassFilter = "";
       moveSort = "default";
     }
+    // Claim the card artwork transition before data arrives, so the immediate
+    // skeleton stage is the morph target instead of holding up the navigation.
+    const armedId = isNewSpecies ? takePokemonTransition(name) : null;
+    if (armedId != null)
+      artTransitionName = viewTransitionNameForPokemon(armedId);
     loading = untrack(() => pokemon === null);
     error = null;
     moves = null;
@@ -132,6 +139,11 @@
     isShiny = false;
     stabOnly = false;
     pageLoading.active = true;
+    if (armedId != null) {
+      // Release the layout's transition wait after the placeholder is in the
+      // DOM, regardless of how long the detail request takes or if it fails.
+      void tick().then(() => signalPokemonTransitionReady());
+    }
     const id = ++requestId;
     getSpeciesIds()
       .then((ids) => {
@@ -140,24 +152,16 @@
       .catch(() => {});
 
     getPokemonDetail(name)
-      .then(async (p) => {
+      .then((p) => {
         if (id !== requestId) return;
         pokemon = p;
         if (p) {
           fav = isFavorite(p.id);
-          if (consumePokemonTransition(p.id))
-            artTransitionName = viewTransitionNameForPokemon(p.id);
           pushRecent({
             id: p.id,
             name: p.name,
             image: p.sprites.other["official-artwork"].front_default,
           });
-          // Preload moves automatically for the Bento moves ledger.
-          void loadMoves();
-          // Let the shared artwork render before the view transition captures
-          // the new state, then release the layout's bounded wait.
-          await tick();
-          signalPokemonTransitionReady();
         }
       })
       .catch((e: any) => {
@@ -205,6 +209,28 @@
       if (gen === moveGen) movesLoading = false;
     }
   }
+
+  // Move details are dozens to hundreds of PokeAPI requests. Load them only
+  // once the moves ledger approaches the viewport instead of prefetching right
+  // after navigation, which would compete with the next interactions.
+  $effect(() => {
+    const el = movesSectionEl;
+    if (!el || moves || movesLoading || movesError) return;
+    if (typeof IntersectionObserver === "undefined") {
+      void loadMoves();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        void loadMoves();
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
 
   function siblingSpeciesId(offset: number): number | null {
     if (!pokemon || speciesIds.length === 0) return null;
@@ -425,7 +451,7 @@
       ? [
           { value: `${pokemon.height / 10}m`, label: "Height" },
           { value: `${pokemon.weight / 10}kg`, label: "Weight" },
-          { value: String(pokemon.base_experience ?? "—"), label: "Base Exp" },
+          { value: String(pokemon.base_experience ?? "-"), label: "Base Exp" },
           { value: String(pokemon.moves_count), label: "Moves" },
         ]
       : [],
@@ -510,7 +536,7 @@
 <svelte:head>
   <title
     >{pokemon
-      ? `${formatName(pokemon.name)} ${formatId(pokemon.species_id)} — PokéRemote`
+      ? `${formatName(pokemon.name)} ${formatId(pokemon.species_id)} - PokéRemote`
       : "PokéRemote"}</title
   >
 </svelte:head>
@@ -546,7 +572,24 @@
     </div>
 
     {#if loading && !pokemon}
-      <div {...stylex.attrs(styles.skeletonBanner, styles.pulse)}></div>
+      <section {...stylex.attrs(styles.heroBanner, styles.pulse)}>
+        <div {...stylex.attrs(styles.heroGrid)}>
+          <div
+            {...stylex.attrs(
+              styles.artStage,
+              dynamic.viewTransitionName(artTransitionName),
+            )}
+          >
+            <div {...stylex.attrs(styles.skeletonImage)}></div>
+          </div>
+          <div {...stylex.attrs(styles.identityCol)}>
+            <div {...stylex.attrs(styles.skeletonEyebrow)}></div>
+            <div {...stylex.attrs(styles.skeletonTitle)}></div>
+            <div {...stylex.attrs(styles.skeletonLine)}></div>
+            <div {...stylex.attrs(styles.skeletonLine)}></div>
+          </div>
+        </div>
+      </section>
       <div {...stylex.attrs(styles.skeletonGrid)}>
         <div {...stylex.attrs(styles.skeletonTile, styles.pulse)}></div>
         <div {...stylex.attrs(styles.skeletonTile, styles.pulse)}></div>
@@ -990,7 +1033,7 @@
                   <span {...stylex.attrs(styles.statRangeBase)}>Base</span>
                   <span>Bar</span>
                   <span {...stylex.attrs(styles.statRangeValues)}
-                    >Min – Max</span
+                    >Min - Max</span
                   >
                 </div>
                 {#each pokemon.stats as stat}
@@ -1028,7 +1071,7 @@
                       ></div>
                     </div>
                     <span {...stylex.attrs(styles.statRangeValues)}
-                      >{minVal} – {maxVal}</span
+                      >{minVal} - {maxVal}</span
                     >
                   </div>
                 {/each}
@@ -1082,7 +1125,11 @@
         </section>
 
         <!-- Full-Width Searchable Moves Ledger -->
-        <section id="moves" {...stylex.attrs(shared.panel, styles.bentoMoves)}>
+        <section
+          id="moves"
+          bind:this={movesSectionEl}
+          {...stylex.attrs(shared.panel, styles.bentoMoves)}
+        >
           <div {...stylex.attrs(styles.cardHead)}>
             <h2 {...stylex.attrs(styles.sectionTitle)}>Learnable Moves</h2>
           </div>
@@ -1174,7 +1221,7 @@
                 <option value="default">Default order</option>
                 <option value="power">Power ↓</option>
                 <option value="accuracy">Accuracy ↓</option>
-                <option value="name">Name A–Z</option>
+                <option value="name">Name A-Z</option>
               </select>
               <button
                 type="button"
@@ -1247,8 +1294,8 @@
                               title={`Base ${m.power} · ${effPow} with 1.5× STAB`}
                               {...stylex.attrs(styles.stabPower)}
                               >{m.power}→{effPow}</span
-                            >{:else}{m.power ?? "—"}{/if}/{m.accuracy ??
-                            "—"}/{m.pp ?? "—"}
+                            >{:else}{m.power ?? "-"}{/if}/{m.accuracy ??
+                            "-"}/{m.pp ?? "-"}
                         </span>
                         {#if m.power}
                           <a
@@ -1267,6 +1314,10 @@
                 {/each}
               </div>
             {/if}
+          {:else}
+            <div {...stylex.attrs(styles.loadingWrap)}>
+              <Pokeball spinning sx={styles.spinner} />
+            </div>
           {/if}
         </section>
 

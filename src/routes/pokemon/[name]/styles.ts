@@ -6,12 +6,6 @@ const pulse = stylex.keyframes({
   "50%": { opacity: 0.5 },
 });
 
-const bob = stylex.keyframes({
-  "0%": { transform: "translateY(0px)" },
-  "50%": { transform: "translateY(-8px)" },
-  "100%": { transform: "translateY(0px)" },
-});
-
 export const styles = stylex.create({
   pageRoot: {
     position: "relative",
@@ -99,11 +93,32 @@ export const styles = stylex.create({
       animationName: "none",
     },
   },
-  skeletonBanner: {
-    height: "18rem",
-    borderRadius: motion.radiusPanel,
-    backgroundColor: tokens.surface,
-    marginBottom: "1rem",
+  skeletonImage: {
+    width: "100%",
+    maxWidth: "13.5rem",
+    aspectRatio: "1 / 1",
+    borderRadius: motion.radiusCard,
+    backgroundColor: tokens.surface3,
+  },
+  skeletonEyebrow: {
+    width: "7rem",
+    height: "0.85rem",
+    borderRadius: "0.35rem",
+    backgroundColor: tokens.surface3,
+  },
+  skeletonTitle: {
+    width: "65%",
+    maxWidth: "18rem",
+    height: "2.5rem",
+    borderRadius: motion.radiusControl,
+    backgroundColor: tokens.surface3,
+  },
+  skeletonLine: {
+    width: "85%",
+    maxWidth: "30rem",
+    height: "0.85rem",
+    borderRadius: "0.35rem",
+    backgroundColor: tokens.surface3,
   },
   skeletonGrid: {
     display: "grid",
@@ -191,13 +206,6 @@ export const styles = stylex.create({
     aspectRatio: "1 / 1",
     objectFit: "contain",
     filter: "drop-shadow(0 18px 22px rgb(0 0 0 / 0.2))",
-    animationName: bob,
-    animationDuration: "3.2s",
-    animationTimingFunction: "ease-in-out",
-    animationIterationCount: "infinite",
-    "@media (prefers-reduced-motion: reduce)": {
-      animationName: "none",
-    },
   },
   artControls: {
     position: "relative",
@@ -298,8 +306,7 @@ export const styles = stylex.create({
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: tokens.border,
-    backgroundColor: `color-mix(in srgb, ${tokens.bg} 92%, transparent)`,
-    backdropFilter: "blur(10px)",
+    backgroundColor: `color-mix(in srgb, ${tokens.bg} 96%, transparent)`,
     padding: "0.3rem",
     overflowX: "auto",
     scrollbarWidth: "none",

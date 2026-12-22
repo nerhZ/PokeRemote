@@ -589,7 +589,7 @@
 </script>
 
 <svelte:head>
-  <title>Pokémon Quiz — PokéRemote</title>
+  <title>Pokémon Quiz - PokéRemote</title>
 </svelte:head>
 
 <div {...stylex.attrs(shared.toolShell, styles.shell)}>
@@ -664,17 +664,17 @@
                     )}
                   >
                     {#if mode === "matchup"}
-                      <option value="easy">Easy — Single types</option>
+                      <option value="easy">Easy - Single types</option>
                       <option value="normal"
-                        >Normal — Single & dual types</option
+                        >Normal - Single & dual types</option
                       >
-                      <option value="hard">Hard — Dual types only</option>
+                      <option value="hard">Hard - Dual types only</option>
                     {:else}
-                      <option value="easy">Easy — Gen I–III + hints</option>
+                      <option value="easy">Easy - Gen I-III + hints</option>
                       <option value="normal"
-                        >Normal — All species + hints</option
+                        >Normal - All species + hints</option
                       >
-                      <option value="hard">Hard — All species, no hints</option>
+                      <option value="hard">Hard - All species, no hints</option>
                     {/if}
                   </select>
                 </label>
@@ -763,8 +763,8 @@
           {#if recapMissed.length === 0}
             <p {...stylex.attrs(styles.recapPerfect)}>
               {mode === "daily"
-                ? "Perfect Daily 5 — every one correct!"
-                : "Perfect round — no Pokémon missed!"}
+                ? "Perfect Daily 5 - every one correct!"
+                : "Perfect round - no Pokémon missed!"}
             </p>
           {:else}
             <div {...stylex.attrs(styles.recapMissed)}>
@@ -949,7 +949,7 @@
           <p role="status" aria-live="polite" {...stylex.attrs(styles.prompt)}>
             {matchupOutcome === "correct"
               ? `Correct! ${multiplierLabel(matchupExpected)}`
-              : `Not quite — it's ${multiplierLabel(matchupExpected)}`}
+              : `Not quite - it's ${multiplierLabel(matchupExpected)}`}
           </p>
           {#if matchupDef.length === 2}
             {@const m1 = TYPE_CHART[matchupAtk]?.[matchupDef[0]] ?? 1}

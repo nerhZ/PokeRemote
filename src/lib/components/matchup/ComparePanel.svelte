@@ -348,7 +348,7 @@
       {#each [pokemonA, pokemonB] as p}
         <div {...stylex.attrs(shared.panel)}>
           <h2 {...stylex.attrs(styles.subTitle)}>
-            {formatName(p.name)} — Abilities & Matchups
+            {formatName(p.name)} - Abilities & Matchups
           </h2>
           <div {...stylex.attrs(styles.abilityList)}>
             {#each p.abilities as ab}

@@ -372,9 +372,9 @@
   let pageTitle = $derived.by(() => {
     const mode = activeTab === "calc" ? "Damage Calc" : "Compare";
     if (pokemonA && pokemonB) {
-      return `${formatName(pokemonA.name)} vs ${formatName(pokemonB.name)} — ${mode} — PokéRemote`;
+      return `${formatName(pokemonA.name)} vs ${formatName(pokemonB.name)} - ${mode} - PokéRemote`;
     }
-    return `${mode} — Compare & Calc — PokéRemote`;
+    return `${mode} - Compare & Calc - PokéRemote`;
   });
 </script>
 
@@ -388,7 +388,7 @@
       <div>
         <h1 {...stylex.attrs(shared.toolHeroTitle)}>Compare &amp; Calc</h1>
         <p {...stylex.attrs(shared.toolHeroText)}>
-          Compare stats, radar profiles, and type matchups — or switch straight
+          Compare stats, radar profiles, and type matchups - or switch straight
           to the damage calculator without re-picking the pair.
         </p>
       </div>

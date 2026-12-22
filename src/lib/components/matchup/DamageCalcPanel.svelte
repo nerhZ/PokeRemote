@@ -146,7 +146,7 @@
   ];
 
   const ROLL_OPTIONS = [
-    { value: "random", label: "Random roll (85–100%)" },
+    { value: "random", label: "Random roll (85-100%)" },
     { value: "min", label: "Min roll (85%)" },
     { value: "max", label: "Max roll (100%)" },
   ];
@@ -997,7 +997,7 @@
           >{formatName(move.name)}</span
         >
         <span {...stylex.attrs(styles.bestMoveRange)}
-          >{result.min}–{result.max}</span
+          >{result.min}-{result.max}</span
         >
         <div {...stylex.attrs(styles.bestMoveTrack)}>
           <div
@@ -1059,7 +1059,7 @@
       {:else if bestMoves.length > 0}
         <div {...stylex.attrs(shared.panel)}>
           <p {...stylex.attrs(styles.prompt)}>
-            Pick a damaging move to see the damage calculation — or click a
+            Pick a damaging move to see the damage calculation - or click a
             suggestion below.
           </p>
           {@render bestMovesList("")}
@@ -1091,7 +1091,7 @@
         <div {...stylex.attrs(styles.resultBody)}>
           <div {...stylex.attrs(styles.hpLabels)}>
             <span>HP damage</span>
-            <span>{damageResult.minPct}% – {damageResult.maxPct}%</span>
+            <span>{damageResult.minPct}% - {damageResult.maxPct}%</span>
           </div>
           <div {...stylex.attrs(styles.hpTrack)}>
             <div
@@ -1112,14 +1112,14 @@
               ? damageResult.max
               : roll === "min"
                 ? damageResult.min
-                : `${damageResult.min} – ${damageResult.max}`}
+                : `${damageResult.min} - ${damageResult.max}`}
             <span {...stylex.attrs(styles.damageHp)}
               >/ {damageResult.hp} HP</span
             >
           </div>
           {#if damageResult.critRange && !crit}
             <p {...stylex.attrs(styles.critRange)}>
-              With a critical hit: {damageResult.critRange.min} – {damageResult
+              With a critical hit: {damageResult.critRange.min} - {damageResult
                 .critRange.max}
             </p>
           {/if}
@@ -1346,7 +1346,7 @@
                       >{formatName(m.name)}</span
                     >
                     <span {...stylex.attrs(styles.movePower)}
-                      >{m.power ?? "—"}</span
+                      >{m.power ?? "-"}</span
                     >
                   </button>
                 {/snippet}

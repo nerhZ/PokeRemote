@@ -11,6 +11,7 @@
   import { modKeyLabel } from "#lib/utils.js";
   import {
     clearPokemonTransition,
+    isPokemonTransitionArmed,
     waitForPokemonTransitionReady,
   } from "#lib/view-transition.js";
   import {
@@ -93,7 +94,7 @@
   });
 
   // Cancel a pending search navigation only when the route path actually
-  // changes — query-only updates on the Pokédex must not drop a pending search.
+  // changes - query-only updates on the Pokédex must not drop a pending search.
   $effect(() => {
     if (pathname) clearHomeSearchTimer();
   });
@@ -101,11 +102,19 @@
   function onHeaderSearchInput(value: string) {
     headerSearch = value;
     clearHomeSearchTimer();
+    const trimmed = value.trim();
+    // Filter the grid on the same frame as typing. Only the URL sync below is
+    // debounced, so desktop search feels as immediate as the mobile input.
+    if (window.location.pathname === resolve("/")) {
+      window.dispatchEvent(
+        new CustomEvent("pokeremote:global-search", { detail: trimmed }),
+      );
+    }
     homeSearchTimer = setTimeout(async () => {
       homeSearchTimer = null;
       if (window.location.pathname !== resolve("/")) return;
       // Merge onto an in-flight query navigation (e.g. a filter chip clicked
-      // during the debounce) instead of the stale address bar — but only when
+      // during the debounce) instead of the stale address bar - but only when
       // that pending navigation targets the Pokédex route, never a nav away.
       const pendingSearch =
         navigating?.to?.url.pathname === resolve("/")
@@ -114,7 +123,6 @@
       const params = new URLSearchParams(
         pendingSearch ?? window.location.search,
       );
-      const trimmed = value.trim();
       if (trimmed) params.set("q", trimmed);
       else params.delete("q");
       const qs = params.toString();
@@ -302,12 +310,15 @@
     if (!document.startViewTransition) return;
     if (navigation.from?.url.pathname === navigation.to?.url.pathname) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Only card -> detail navigations use a view transition. Ordinary route
+    // changes navigate immediately with no root cross-fade.
+    if (!isPokemonTransitionArmed()) return;
     return new Promise<void>((resolve) => {
       const transition = document.startViewTransition(async () => {
         resolve();
         await navigation.complete;
-        // When opening a Pokémon card, let the detail hero render first so the
-        // card artwork can morph into it instead of cross-fading to a skeleton.
+        // The detail page renders its artwork placeholder synchronously and
+        // signals after a DOM tick. Never wait on its network requests here.
         await waitForPokemonTransitionReady();
       });
       const finishTransition = () => {

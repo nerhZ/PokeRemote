@@ -524,7 +524,7 @@
         type="button"
         onclick={loadMore}
         {...stylex.attrs(styles.retryButton)}
-        >Couldn't load more items — retry</button
+        >Couldn't load more items - retry</button
       >
     {:else if canShowMore}
       <button

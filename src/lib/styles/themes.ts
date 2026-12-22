@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 import { tokens } from "./tokens.stylex";
 
-// Tactile Pokédex OS — Warm Ceramic Off-White Light Theme
+// Tactile Pokédex OS - Warm Ceramic Off-White Light Theme
 export const lightTheme = stylex.createTheme(tokens, {
   bg: "#f4f1ea",
   card: "#fcfbf8",

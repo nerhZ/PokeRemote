@@ -136,7 +136,7 @@ export const shared = stylex.create({
     borderWidth: 1,
     borderStyle: "solid",
     textDecorationLine: "none",
-    transitionProperty: "border-color, box-shadow, translate",
+    transitionProperty: "border-color, translate",
     transitionDuration: motion.durFast,
     transitionTimingFunction: motion.easeStandard,
     backgroundColor: tokens.surface,
@@ -193,7 +193,7 @@ export const shared = stylex.create({
     display: "inline-flex",
     borderRadius: "9999px",
     textDecorationLine: "none",
-    transitionProperty: "all",
+    transitionProperty: "color, background-color, border-color, scale",
     transitionDuration: motion.durFast,
     transitionTimingFunction: motion.easeStandard,
     ":hover": {

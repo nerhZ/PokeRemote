@@ -1541,7 +1541,7 @@
 </script>
 
 <svelte:head>
-  <title>Team Builder — PokéRemote</title>
+  <title>Team Builder - PokéRemote</title>
 </svelte:head>
 
 {#snippet savedTeamsList()}
@@ -1877,7 +1877,7 @@
                     .map((m) => ({
                       value: m.name,
                       badge: m.type,
-                      meta: `${m.power ?? "—"}/${m.accuracy ?? "—"}/${m.pp ?? "—"}`,
+                      meta: `${m.power ?? "-"}/${m.accuracy ?? "-"}/${m.pp ?? "-"}`,
                     }))}
                 >
                   {#snippet button(selected: string)}
@@ -1897,8 +1897,8 @@
                         <span>{formatName(selected)}</span>
                         {#if move}
                           <span {...stylex.attrs(styles.moveMeta)}
-                            >{move.power ?? "—"}/{move.accuracy ??
-                              "—"}/{move.pp ?? "—"}</span
+                            >{move.power ?? "-"}/{move.accuracy ??
+                              "-"}/{move.pp ?? "-"}</span
                           >
                         {/if}
                       </span>
@@ -2201,7 +2201,7 @@
         {#if suggestedTypes.length > 0}
           <div {...stylex.attrs(styles.gapBox)}>
             <div {...stylex.attrs(styles.gapTitle)}>
-              Coverage gap finder — types covering shared weaknesses
+              Coverage gap finder - types covering shared weaknesses
             </div>
             <div {...stylex.attrs(styles.gapRow)}>
               {#each suggestedTypes as st}
@@ -2397,7 +2397,7 @@
                           <span {...stylex.attrs(styles.muted40)}>Ability:</span
                           >
                           <span {...stylex.attrs(styles.muted70)}>
-                            {s.ability ? formatName(s.ability) : "—"}
+                            {s.ability ? formatName(s.ability) : "-"}
                           </span>
                         </span>
                       {/snippet}
@@ -2419,7 +2419,7 @@
                         >
                           <span {...stylex.attrs(styles.muted40)}>Nature:</span>
                           <span {...stylex.attrs(styles.muted70)}>
-                            {s.nature || "—"}</span
+                            {s.nature || "-"}</span
                           >
                         </span>
                       {/snippet}

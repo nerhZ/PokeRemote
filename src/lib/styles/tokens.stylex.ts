@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 
 export const tokens = stylex.defineVars({
-  // Tactile Pokédex OS — Matte Obsidian Dark Theme
+  // Tactile Pokédex OS - Matte Obsidian Dark Theme
   bg: "#0e0f12",
   card: "#15171c",
   text: "#eceef2",

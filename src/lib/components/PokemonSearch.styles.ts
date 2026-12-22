@@ -13,7 +13,7 @@ export const styles = stylex.create({
     paddingBlock: "0.625rem",
     fontSize: "0.875rem",
     lineHeight: "calc(1.25 / 0.875)",
-    transitionProperty: "all",
+    transitionProperty: "border-color, box-shadow",
     transitionTimingFunction: motion.easeStandard,
     transitionDuration: motion.durFast,
     outlineStyle: "none",

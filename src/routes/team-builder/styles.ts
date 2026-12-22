@@ -213,7 +213,7 @@ export const styles = stylex.create({
   },
   slotWrap: {
     position: "relative",
-    transitionProperty: "all",
+    transitionProperty: "translate",
     transitionTimingFunction: motion.easeStandard,
     transitionDuration: motion.durFast,
     ":hover": {
