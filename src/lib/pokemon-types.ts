@@ -461,11 +461,23 @@ export interface ItemSummary {
 }
 
 // ── Shared colors ─────────────────────────────────────────────────────────────
+// Values are CSS colors so callers can pass them to inline dynamic styles.
+// They flip with the app's color-scheme, staying legible on light or dark.
 export const MATCHUP_COLORS = {
-  strong: "#4ade80",
-  weak: "#ff3e3e",
-  immune: "#f7d02c",
+  strong: "light-dark(#15803d, #4ade80)",
+  weak: "light-dark(#b91c1c, #ff6b6b)",
+  immune: "light-dark(#a16207, #f7d02c)",
 } as const;
+
+/** Theme-aware text variant for a raw type color (darkened on light surfaces, lightened on dark). */
+export function typeTextForColor(color: string): string {
+  return `light-dark(color-mix(in srgb, ${color} 55%, #000), color-mix(in srgb, ${color} 72%, #fff))`;
+}
+
+/** Theme-aware text color for a type key, e.g. in labels and badges. */
+export function typeTextColor(type: string): string {
+  return typeTextForColor(TYPE_COLORS[type] ?? "#777");
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 export function getGeneration(id: number): string {
@@ -498,6 +510,20 @@ export function formLabel(pokemonName: string, speciesName: string): string {
 }
 
 export function formatName(name: string): string {
+  // Full-name overrides (Mr. Mime, Porygon-Z, Ho-Oh...) must win before
+  // splitting, and hyphenated overrides also cover suffixed forms such as
+  // mr-mime-galar ("Mr. Mime Galar").
+  if (TITLE_OVERRIDES[name]) return TITLE_OVERRIDES[name];
+  for (const [key, value] of Object.entries(TITLE_OVERRIDES)) {
+    if (key.includes("-") && name.startsWith(`${key}-`)) {
+      const rest = name
+        .slice(key.length + 1)
+        .split("-")
+        .map(titleWord)
+        .join(" ");
+      return `${value} ${rest}`;
+    }
+  }
   return name.split("-").map(titleWord).join(" ");
 }
 
@@ -553,7 +579,7 @@ const TITLE_OVERRIDES: Record<string, string> = {
   galar: "Galar",
   hisui: "Hisui",
   paldea: "Paldea",
-  hooh: "Ho-Oh",
+  "ho-oh": "Ho-Oh",
   "type-null": "Type: Null",
   "porygon-z": "Porygon-Z",
   "jangmo-o": "Jangmo-o",

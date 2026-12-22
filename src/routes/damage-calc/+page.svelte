@@ -20,3 +20,7 @@
     goto(`${resolve("/matchup")}?${params.toString()}`, { replace: true });
   });
 </script>
+
+<svelte:head>
+  <title>Redirecting - PokéRemote</title>
+</svelte:head>

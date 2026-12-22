@@ -16,5 +16,6 @@ export const styles = stylex.create({
     display: "flex",
     flexWrap: "wrap",
     gap: "0.25rem",
+    minWidth: 0,
   },
 });

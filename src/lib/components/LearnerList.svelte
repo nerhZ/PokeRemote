@@ -50,7 +50,11 @@
 
 <Popover {open} onClose={() => (open = false)} panelSx={styles.panel}>
   {#snippet trigger()}
-    <button onclick={toggle} {...stylex.attrs(styles.trigger)}
+    <button
+      onclick={toggle}
+      data-popover-trigger
+      aria-expanded={open}
+      {...stylex.attrs(styles.trigger)}
       >{label(count)} {open ? "▴" : "▾"}</button
     >
   {/snippet}

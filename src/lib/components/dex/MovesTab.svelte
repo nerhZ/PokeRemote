@@ -23,9 +23,10 @@
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
   import Icon from "#lib/components/Icon.svelte";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
+  import { pageUrlSync } from "#lib/url-state.js";
   import { styles } from "./MovesTab.styles";
 
   let moves = $state<MoveDetail[]>([]);
@@ -37,10 +38,20 @@
   const PAGE = 300;
   const VISIBLE_STEP = 50;
 
-  let search = $state("");
+  const sync = pageUrlSync("/reference");
+  const initialQ = page.url.searchParams.get("q") ?? "";
+  let lastQParam = initialQ;
+  let search = $state(initialQ);
+  let searchSyncReady = false;
   let searchResults = $state<MoveDetail[]>([]);
   let searchLoading = $state(false);
+  let searchError = $state<string | null>(null);
+  let searchTotal = $state(0);
+  let searchTruncated = $state(false);
+  let searchFailed = $state(0);
+  let searchAttempt = $state(0);
   let searchGen = 0;
+  let qSyncTimer: ReturnType<typeof setTimeout> | undefined;
   let typeFilter = $state("");
   let classFilter = $state("");
   let sortBy = $state<"name" | "power" | "accuracy" | "pp">("name");
@@ -58,13 +69,45 @@
 
   const DAMAGE_CLASSES = ["physical", "special", "status"];
 
-  let lastQ = "";
+  // Two-way sync between the local search box and the reference page's q param.
   $effect(() => {
     const q = page.url.searchParams.get("q") ?? "";
-    if (q !== lastQ) {
-      lastQ = q;
-      if (q) search = q;
+    if (q === lastQParam) return;
+    lastQParam = q;
+    search = q;
+  });
+
+  $effect(() => {
+    const q = search;
+    if (!searchSyncReady) {
+      searchSyncReady = true;
+      return;
     }
+    const trimmed = q.trim();
+    if (qSyncTimer !== undefined) {
+      clearTimeout(qSyncTimer);
+      qSyncTimer = undefined;
+    }
+    if (!trimmed) {
+      if (lastQParam === "") return;
+      lastQParam = "";
+      sync.pushMerged(new URLSearchParams(), ["q"]);
+      return;
+    }
+    qSyncTimer = setTimeout(() => {
+      qSyncTimer = undefined;
+      if (trimmed === lastQParam) return;
+      lastQParam = trimmed;
+      const params = new URLSearchParams();
+      params.set("q", trimmed);
+      sync.pushMerged(params);
+    }, 200);
+    return () => {
+      if (qSyncTimer !== undefined) {
+        clearTimeout(qSyncTimer);
+        qSyncTimer = undefined;
+      }
+    };
   });
 
   // Reset pagination whenever the search/filter/sort input changes.
@@ -78,17 +121,25 @@
     loadingMore = true;
     stalled = false;
     try {
-      const { moves: slice, nextOffset } = await getMovesSlice(offset, PAGE);
-      if (slice.length === 0) {
+      const {
+        moves: slice,
+        nextOffset,
+        requested,
+      } = await getMovesSlice(offset, PAGE);
+      if (requested === 0) {
         total = offset;
+        return;
+      }
+      if (slice.length === 0) {
         if (moves.length === 0) error = "Failed to load moves";
         else stalled = true;
-      } else {
-        moves = [...moves, ...slice];
-        offset = nextOffset;
+        return;
       }
+      const seen = new Set(moves.map((m) => m.name));
+      moves = [...moves, ...slice.filter((m) => !seen.has(m.name))];
+      offset = nextOffset;
     } catch (e: any) {
-      if (moves.length === 0) error = e.message;
+      if (moves.length === 0) error = e.message || "Failed to load moves";
       else stalled = true;
     } finally {
       loadingMore = false;
@@ -144,14 +195,16 @@
   }
 
   let comboSuggestions = $derived.by(() => {
-    const raw = comboInput.trim().toLowerCase();
+    const raw = comboInput.trim().toLowerCase().replace(/\s+/g, " ");
     if (!raw || comboMoves.length >= 4) return [];
     const slug = raw.replace(/\s+/g, "-");
     return allMoveNames
       .filter(
         (m) =>
           !comboMoves.includes(m.name) &&
-          (m.name.includes(slug) || m.name.replace(/-/g, " ").includes(raw)),
+          (m.name.includes(slug) ||
+            m.name.replace(/-/g, " ").includes(raw) ||
+            formatName(m.name).toLowerCase().includes(raw)),
       )
       .slice(0, 8);
   });
@@ -191,26 +244,52 @@
       });
   });
 
+  onDestroy(() => {
+    searchGen++;
+    comboGen++;
+  });
+
   // Search across the entire PokeAPI move catalog when a query is entered.
   $effect(() => {
     const q = search.trim();
+    void searchAttempt;
+    const gen = ++searchGen;
     if (!q) {
       searchResults = [];
+      searchTotal = 0;
+      searchTruncated = false;
+      searchFailed = 0;
       searchLoading = false;
+      searchError = null;
       return;
     }
-    const gen = ++searchGen;
+    searchLoading = true;
+    searchError = null;
+    searchTruncated = false;
+    searchFailed = 0;
     const timer = setTimeout(async () => {
-      searchLoading = true;
       try {
-        const results = await searchMoves(q);
+        const {
+          moves: results,
+          totalMatches,
+          truncated,
+          failed,
+        } = await searchMoves(q);
         if (gen === searchGen) {
           searchResults = results;
+          searchTotal = totalMatches;
+          searchTruncated = truncated;
+          searchFailed = failed;
           searchLoading = false;
         }
       } catch {
         if (gen === searchGen) {
           searchResults = [];
+          searchTotal = 0;
+          searchTruncated = false;
+          searchFailed = 0;
+          searchError =
+            "Couldn't search moves. Check your connection and try again.";
           searchLoading = false;
         }
       }
@@ -262,11 +341,22 @@
     Boolean(search.trim() || typeFilter || classFilter),
   );
 
-  let allLoaded = $derived(offset >= total || stalled);
+  let allLoaded = $derived(offset >= total && !stalled);
 
   let countLabel = $derived.by(() => {
+    if (search.trim()) {
+      if (searchLoading || searchError || searchFailed > 0) return "";
+      if (!searchTotal) return "0 matches";
+      if (searchTruncated) {
+        if (typeFilter || classFilter) {
+          return `${filtered.length} matches in first ${searchResults.length} of ${searchTotal}`;
+        }
+        return `First ${searchResults.length} of ${searchTotal} matches`;
+      }
+      return `${filtered.length} of ${searchTotal} matches`;
+    }
+    if (error) return "";
     if (!total) return "";
-    if (search.trim()) return `${filtered.length} of ${total} moves`;
     if (typeFilter || classFilter) {
       if (allLoaded) return `${filtered.length} of ${total} moves`;
       return `${filtered.length} matches in first ${moves.length} loaded`;
@@ -548,6 +638,22 @@
   {/if}
 </div>
 
+{#if search.trim() && !searchLoading && !searchError && searchFailed > 0 && filtered.length > 0}
+  <div role="status" {...stylex.attrs(styles.partialNotice)}>
+    <span>
+      {searchFailed}
+      {searchFailed === 1 ? "move" : "moves"} failed to load.
+    </span>
+    <button
+      type="button"
+      onclick={() => (searchAttempt += 1)}
+      {...stylex.attrs(styles.retryButton)}
+    >
+      Retry
+    </button>
+  </div>
+{/if}
+
 {#if loading && !search.trim()}
   <Skeleton rows={12} />
 {:else if error && !search.trim()}
@@ -561,65 +667,95 @@
   <div {...stylex.attrs(styles.searchLoading)}>
     <Pokeball spinning sx={styles.pokeballMd} />
   </div>
-{:else if filtered.length === 0}
+{:else if search.trim() && searchError}
+  <EmptyState
+    title="Failed to search moves"
+    subtitle={searchError}
+    actionLabel="Try again"
+    onaction={() => (searchAttempt += 1)}
+  />
+{:else if search.trim() && searchFailed > 0 && filtered.length === 0}
+  <EmptyState
+    title="Some moves failed to load"
+    subtitle={`${searchFailed} ${searchFailed === 1 ? "move" : "moves"} couldn't be loaded. Try again.`}
+    actionLabel="Try again"
+    onaction={() => (searchAttempt += 1)}
+  />
+{:else if filtered.length === 0 && !searchLoading}
   <EmptyState title="No moves match" subtitle="Try different filters." />
 {:else}
-  <div role="table" aria-label="Moves" {...stylex.attrs(styles.tableFrame)}>
-    <div role="rowgroup">
-      <div role="row" {...stylex.attrs(styles.headRow)}>
-        <div role="columnheader" {...stylex.attrs(styles.headCell)}>Move</div>
-        <div role="columnheader" {...stylex.attrs(styles.headCell)}>Type</div>
-        <div role="columnheader" {...stylex.attrs(styles.headCell)}>Class</div>
-        <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>
-          Power
-        </div>
-        <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>
-          Accuracy
-        </div>
-        <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>PP</div>
-        <div role="columnheader" {...stylex.attrs(styles.headCell)}>Effect</div>
-        <div role="columnheader" {...stylex.attrs(styles.headCell)}>
-          Actions
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div
+    tabindex="0"
+    role="region"
+    aria-label="Moves table"
+    {...stylex.attrs(styles.tableFrame)}
+  >
+    <div role="table" aria-label="Moves">
+      <div role="rowgroup" {...stylex.attrs(styles.headGroup)}>
+        <div role="row" {...stylex.attrs(styles.headRow)}>
+          <div role="columnheader" {...stylex.attrs(styles.headCell)}>Move</div>
+          <div role="columnheader" {...stylex.attrs(styles.headCell)}>Type</div>
+          <div role="columnheader" {...stylex.attrs(styles.headCell)}>
+            Class
+          </div>
+          <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>
+            Power
+          </div>
+          <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>
+            Accuracy
+          </div>
+          <div role="columnheader" {...stylex.attrs(styles.headCellNum)}>
+            PP
+          </div>
+          <div role="columnheader" {...stylex.attrs(styles.headCell)}>
+            Effect
+          </div>
+          <div role="columnheader" {...stylex.attrs(styles.headCell)}>
+            Actions
+          </div>
         </div>
       </div>
-    </div>
-    <div role="rowgroup">
-      {#each visibleMoves as m, i (m.name)}
-        <div
-          role="row"
-          data-defer={i >= 15 ? "row" : undefined}
-          {...stylex.attrs(styles.row)}
-        >
-          <div role="cell" {...stylex.attrs(styles.moveCell)}>
-            <span {...stylex.attrs(styles.moveName)}>{formatName(m.name)}</span>
+      <div role="rowgroup">
+        {#each visibleMoves as m, i (m.name)}
+          <div
+            role="row"
+            data-defer={i >= 15 ? "row" : undefined}
+            {...stylex.attrs(styles.row)}
+          >
+            <div role="cell" {...stylex.attrs(styles.moveCell)}>
+              <span {...stylex.attrs(styles.moveName)}
+                >{formatName(m.name)}</span
+              >
+            </div>
+            <div role="cell" {...stylex.attrs(styles.typeCell)}>
+              <TypeBadge type={m.type} size="xs" focusable={false} />
+            </div>
+            <div role="cell" {...stylex.attrs(styles.cell)}>
+              {@render classBadge(m)}
+            </div>
+            <div role="cell" {...stylex.attrs(styles.numCell)}>
+              {m.power ?? "—"}
+            </div>
+            <div role="cell" {...stylex.attrs(styles.numCell)}>
+              {m.accuracy != null ? `${m.accuracy}%` : "—"}
+            </div>
+            <div role="cell" {...stylex.attrs(styles.numCell)}>
+              {m.pp ?? "—"}
+            </div>
+            <div role="cell" {...stylex.attrs(styles.effectCell)}>
+              {#if m.effect}
+                <p {...stylex.attrs(styles.effect)}>{m.effect}</p>
+              {:else}
+                <span {...stylex.attrs(styles.effectMissing)}>—</span>
+              {/if}
+            </div>
+            <div role="cell" {...stylex.attrs(styles.actionsCell)}>
+              {@render moveActions(m)}
+            </div>
           </div>
-          <div role="cell" {...stylex.attrs(styles.typeCell)}>
-            <TypeBadge type={m.type} size="xs" focusable={false} />
-          </div>
-          <div role="cell" {...stylex.attrs(styles.cell)}>
-            {@render classBadge(m)}
-          </div>
-          <div role="cell" {...stylex.attrs(styles.numCell)}>
-            {m.power ?? "—"}
-          </div>
-          <div role="cell" {...stylex.attrs(styles.numCell)}>
-            {m.accuracy != null ? `${m.accuracy}%` : "—"}
-          </div>
-          <div role="cell" {...stylex.attrs(styles.numCell)}>
-            {m.pp ?? "—"}
-          </div>
-          <div role="cell" {...stylex.attrs(styles.effectCell)}>
-            {#if m.effect}
-              <p {...stylex.attrs(styles.effect)}>{m.effect}</p>
-            {:else}
-              <span {...stylex.attrs(styles.effectMissing)}>—</span>
-            {/if}
-          </div>
-          <div role="cell" {...stylex.attrs(styles.actionsCell)}>
-            {@render moveActions(m)}
-          </div>
-        </div>
-      {/each}
+        {/each}
+      </div>
     </div>
   </div>
 

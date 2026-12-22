@@ -3,7 +3,8 @@ import { tokens } from "../styles/tokens.stylex";
 
 export const styles = stylex.create({
   moveTooltip: {
-    width: "max-content",
+    width: "min(22rem, calc(100vw - 1rem))",
+    maxWidth: "calc(100vw - 1rem)",
   },
   trigger: {
     display: "inline-flex",

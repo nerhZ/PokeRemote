@@ -22,8 +22,18 @@ export const styles = stylex.create({
     color: tokens.text,
     boxShadow: tokens.shadow3,
   },
+  shell: {
+    display: "flex",
+    flexDirection: "column",
+    minHeight: 0,
+    maxHeight: {
+      default: "calc(100dvh - 5rem)",
+      "@media (min-width: 48rem)": "calc(100dvh - 8rem)",
+    },
+  },
   inputRow: {
     display: "flex",
+    flexShrink: 0,
     alignItems: "center",
     gap: "0.625rem",
     borderBottomWidth: 1,
@@ -64,6 +74,9 @@ export const styles = stylex.create({
     },
   },
   list: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: 0,
     maxHeight: "22rem",
     overflowY: "auto",
     padding: "0.5rem",
@@ -138,6 +151,7 @@ export const styles = stylex.create({
     color: tokens.muted,
   },
   footer: {
+    flexShrink: 0,
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
@@ -153,6 +167,7 @@ export const styles = stylex.create({
     color: tokens.muted,
   },
   statusBanner: {
+    flexShrink: 0,
     borderTopWidth: 1,
     borderTopStyle: "solid",
     borderTopColor: tokens.border,

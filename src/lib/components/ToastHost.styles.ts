@@ -20,6 +20,12 @@ export const styles = stylex.create({
     paddingInline: "1rem",
     pointerEvents: "none",
   },
+  hostRailCollapsed: {
+    left: {
+      default: "0",
+      "@media (min-width: 64rem)": "5.25rem",
+    },
+  },
   toast: {
     pointerEvents: "auto",
     display: "flex",

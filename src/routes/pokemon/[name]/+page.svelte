@@ -19,6 +19,7 @@
     STAT_LABELS,
     statTotal,
     statValue,
+    typeTextForColor,
     type MoveInfo,
     type PokemonDetail,
     type PokemonMoves,
@@ -61,10 +62,12 @@
   let moves = $state<PokemonMoves | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
+  let isNotFoundError = $derived(!!error && /not found/i.test(error));
   let isShiny = $state(false);
   let playingCry = $state<"latest" | "legacy" | null>(null);
   let cryAudio: HTMLAudioElement | null = null;
   let movesLoading = $state(false);
+  let movesError = $state<string | null>(null);
   let activeMoveTab = $state("level_up");
   let moveSearch = $state("");
   let moveTypeFilter = $state("");
@@ -81,13 +84,37 @@
   let heroTitleEl = $state<HTMLHeadingElement | null>(null);
   let moreOpen = $state(false);
   let dexOpen = $state(false);
+  let detailRetry = $state(0);
+
+  function retryDetail() {
+    error = null;
+    loading = true;
+    pageLoading.active = true;
+    detailRetry += 1;
+  }
 
   $effect(() => {
     const name = page.params.name;
+    // Reading the retry token lets the Retry action re-run this load.
+    void detailRetry;
     if (!name) return;
     if (untrack(() => loadedName) !== name) {
       pokemon = null;
       loadedName = name;
+      // Stop audio and floating panels from the previous species; the
+      // component instance is reused across species navigation.
+      if (cryAudio) {
+        cryAudio.pause();
+        cryAudio.onended = null;
+        cryAudio.onerror = null;
+        cryAudio = null;
+      }
+      playingCry = null;
+      moreOpen = false;
+      dexOpen = false;
+      linkStatus = "idle";
+      artTransitionName = "none";
+      fav = false;
       // Start each species with a clean moves ledger.
       activeMoveTab = "level_up";
       moveSearch = "";
@@ -98,6 +125,7 @@
     loading = untrack(() => pokemon === null);
     error = null;
     moves = null;
+    movesError = null;
     movesLoading = false;
     moveGen++;
     back = backTarget(localStorage.getItem("previousUrl"));
@@ -149,6 +177,7 @@
     if (moves || movesLoading) return;
     const name = page.params.name;
     if (!name) return;
+    movesError = null;
     movesLoading = true;
     const gen = ++moveGen;
     try {
@@ -165,7 +194,13 @@
       } else {
         moves = m;
       }
-    } catch {
+    } catch (e) {
+      if (gen === moveGen) {
+        movesError =
+          e instanceof Error && e.message
+            ? e.message
+            : "Could not load moves for this Pokémon.";
+      }
     } finally {
       if (gen === moveGen) movesLoading = false;
     }
@@ -204,6 +239,15 @@
 
   onMount(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest('[role="tablist"]')) return;
+      if (
+        document.querySelector(
+          'dialog[data-modal][open], [popover]:popover-open:not([data-popover="tooltip"])',
+        )
+      )
+        return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (
         tag === "INPUT" ||
@@ -238,6 +282,7 @@
 
   let primaryType = $derived(pokemon?.types[0] ?? "normal");
   let primaryColor = $derived(TYPE_COLORS[primaryType] || "#e63946");
+  let primaryTextColor = $derived(typeTextForColor(primaryColor));
   let totalStats = $derived(pokemon ? statTotal(pokemon.stats) : 0);
   let inDock = $derived(pokemon ? teamDock.has(pokemon.id) : false);
 
@@ -451,6 +496,11 @@
     return [...map.values()];
   });
 
+  function regionalDexExtraLabel(total: number): string {
+    const extra = total - 1;
+    return `+${extra} regional ${extra === 1 ? "entry" : "entries"}`;
+  }
+
   function showShareToast(status: CopyStatus) {
     if (status === "copied") toast.show("Link copied to clipboard.");
     else if (status === "failed") toast.show("Could not copy the link.");
@@ -502,12 +552,26 @@
         <div {...stylex.attrs(styles.skeletonTile, styles.pulse)}></div>
       </div>
     {:else if error && !pokemon}
-      <EmptyState
-        title="Something went wrong"
-        subtitle={error}
-        actionLabel="Back to Pokédex"
-        onaction={() => goto(resolve("/"))}
-      />
+      <div {...stylex.attrs(styles.errorState)}>
+        {#if isNotFoundError}
+          <EmptyState
+            title="Pokémon not found"
+            subtitle="That name or number doesn't match a Pokémon. Check the spelling or search the Pokédex."
+          />
+        {:else}
+          <EmptyState
+            title="Something went wrong"
+            subtitle={error}
+            actionLabel="Retry"
+            onaction={retryDetail}
+          />
+        {/if}
+        <a
+          href={resolve("/")}
+          {...stylex.attrs(styles.backLink, styles.errorBack)}
+          >Back to Pokédex</a
+        >
+      </div>
     {:else if pokemon}
       <!-- Full-Width Atmospheric Hardware Hero Banner -->
       <section
@@ -569,6 +633,7 @@
                 <button
                   type="button"
                   onclick={() => (isShiny = !isShiny)}
+                  aria-pressed={isShiny}
                   {...stylex.attrs(styles.chip, isShiny && styles.chipActive)}
                 >
                   <Icon name="sparkles" size="xs" />
@@ -579,6 +644,7 @@
                 <button
                   type="button"
                   onclick={() => playCry("latest")}
+                  aria-pressed={playingCry === "latest"}
                   {...stylex.attrs(
                     styles.chip,
                     playingCry === "latest" && styles.chipActive,
@@ -593,6 +659,7 @@
                 <button
                   type="button"
                   onclick={() => playCry("legacy")}
+                  aria-pressed={playingCry === "legacy"}
                   {...stylex.attrs(
                     styles.chip,
                     playingCry === "legacy" && styles.chipActive,
@@ -609,8 +676,10 @@
           <div {...stylex.attrs(styles.identityCol)}>
             <div {...stylex.attrs(styles.idMetaRow)}>
               <span
-                {...stylex.attrs(styles.dexNumber, dynamic.color(primaryColor))}
-                >{formatId(pokemon.species_id)}</span
+                {...stylex.attrs(
+                  styles.dexNumber,
+                  dynamic.color(primaryTextColor),
+                )}>{formatId(pokemon.species_id)}</span
               >
               {#if pokemon.id !== pokemon.species_id}
                 <span {...stylex.attrs(styles.formId)}>form #{pokemon.id}</span>
@@ -657,6 +726,7 @@
                     name: pokemon.name,
                     types: pokemon.types,
                   })}
+                aria-pressed={inDock}
                 {...stylex.attrs(
                   styles.chip,
                   styles.chipPrimary,
@@ -705,6 +775,7 @@
                 {#snippet trigger()}
                   <button
                     type="button"
+                    data-popover-trigger
                     onclick={() => (moreOpen = !moreOpen)}
                     aria-expanded={moreOpen}
                     {...stylex.attrs(styles.moreSummary)}
@@ -782,11 +853,12 @@
                     {#snippet trigger()}
                       <button
                         type="button"
+                        data-popover-trigger
                         onclick={() => (dexOpen = !dexOpen)}
                         aria-expanded={dexOpen}
                         {...stylex.attrs(styles.dexSummary)}
                       >
-                        +{regionalDex.length - 1} regional entries
+                        {regionalDexExtraLabel(regionalDex.length)}
                       </button>
                     {/snippet}
                     {#snippet panel()}
@@ -815,6 +887,7 @@
             {#each pokemon.forms as form}
               <a
                 href={resolve(`pokemon/${form.name}`)}
+                aria-current={form.name === pokemon.name ? "page" : undefined}
                 {...stylex.attrs(
                   styles.formCard,
                   form.name === pokemon.name
@@ -864,7 +937,7 @@
         {/if}
       </nav>
 
-      <!-- Bento dashboard; CSS `order` surfaces Moves before the secondary data -->
+      <!-- Bento dashboard; DOM and CSS order match the section nav -->
       <div {...stylex.attrs(styles.bentoGrid)}>
         <!-- Stats & Radar -->
         <section id="stats" {...stylex.attrs(shared.panel, styles.bentoStats)}>
@@ -883,6 +956,7 @@
                     type="button"
                     onclick={() =>
                       (statMode = mode.id as "base" | "lv50" | "lv100")}
+                    aria-pressed={statMode === mode.id}
                     {...stylex.attrs(
                       styles.statModeBtn,
                       statMode === mode.id && styles.statModeActive,
@@ -894,7 +968,7 @@
                 {...stylex.attrs(
                   styles.totalBadge,
                   dynamic.backgroundColor(`${primaryColor}22`),
-                  dynamic.color(primaryColor),
+                  dynamic.color(primaryTextColor),
                 )}>BST {totalStats}</span
               >
             </div>
@@ -1004,6 +1078,195 @@
                 {/if}
               </div>
             </div>
+          {/if}
+        </section>
+
+        <!-- Full-Width Searchable Moves Ledger -->
+        <section id="moves" {...stylex.attrs(shared.panel, styles.bentoMoves)}>
+          <div {...stylex.attrs(styles.cardHead)}>
+            <h2 {...stylex.attrs(styles.sectionTitle)}>Learnable Moves</h2>
+          </div>
+
+          {#if movesLoading}
+            <div {...stylex.attrs(styles.loadingWrap)}>
+              <Pokeball spinning sx={styles.spinner} />
+            </div>
+          {:else if movesError}
+            <EmptyState
+              title="Moves unavailable"
+              subtitle={movesError}
+              actionLabel="Retry"
+              onaction={loadMoves}
+            />
+          {:else if moves}
+            <!-- svelte-ignore a11y_interactive_supports_focus -->
+            <div
+              role="tablist"
+              aria-label="Move learn method"
+              onkeydown={(e) =>
+                tabListKeydown(
+                  e,
+                  visibleMoveTabs,
+                  activeMoveTab,
+                  (next) => (activeMoveTab = next),
+                )}
+              {...stylex.attrs(styles.moveTabs)}
+            >
+              {#each visibleMoveTabs as t}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeMoveTab === t}
+                  tabindex={activeMoveTab === t ? 0 : -1}
+                  onclick={() => (activeMoveTab = t)}
+                  {...stylex.attrs(
+                    styles.moveTab,
+                    activeMoveTab === t
+                      ? styles.moveTabActive
+                      : styles.moveTabInactive,
+                    activeMoveTab === t
+                      ? dynamic.backgroundColor(`${primaryColor}25`)
+                      : null,
+                  )}
+                  >{MOVE_TAB_LABELS[t]} ({moveTabCounts[
+                    t as keyof typeof moveTabCounts
+                  ]})</button
+                >
+              {/each}
+            </div>
+
+            <div {...stylex.attrs(styles.moveControls)}>
+              <input
+                type="search"
+                bind:value={moveSearch}
+                placeholder="Filter moves..."
+                aria-label="Filter moves"
+                {...stylex.attrs(styles.moveSearch)}
+              />
+              <select
+                data-branded
+                bind:value={moveTypeFilter}
+                aria-label="Filter moves by type"
+                {...stylex.attrs(styles.moveSelect)}
+              >
+                <option value="">All types</option>
+                {#each ALL_TYPES as t}
+                  <option value={t}>{formatName(t)}</option>
+                {/each}
+              </select>
+              <select
+                data-branded
+                bind:value={moveClassFilter}
+                aria-label="Filter moves by category"
+                {...stylex.attrs(styles.moveSelect)}
+              >
+                <option value="">All categories</option>
+                <option value="physical">Physical</option>
+                <option value="special">Special</option>
+                <option value="status">Status</option>
+              </select>
+              <select
+                data-branded
+                bind:value={moveSort}
+                aria-label="Sort moves"
+                {...stylex.attrs(styles.moveSelect)}
+              >
+                <option value="default">Default order</option>
+                <option value="power">Power ↓</option>
+                <option value="accuracy">Accuracy ↓</option>
+                <option value="name">Name A–Z</option>
+              </select>
+              <button
+                type="button"
+                aria-pressed={stabOnly}
+                onclick={() => (stabOnly = !stabOnly)}
+                {...stylex.attrs(
+                  styles.stabBtn,
+                  stabOnly && styles.stabBtnActive,
+                )}
+              >
+                STAB only
+              </button>
+            </div>
+
+            {#if filteredMoves.length === 0}
+              <div {...stylex.attrs(styles.moveEmpty)}>
+                No moves match the current filter.
+              </div>
+            {:else}
+              <div {...stylex.attrs(styles.threeColGrid)}>
+                {#each filteredMoves as m}
+                  {@const stab = isStabMove(m)}
+                  {@const effPow =
+                    stab && m.power ? Math.floor(m.power * 1.5) : null}
+                  <MoveTooltip move={m}>
+                    {#snippet children()}
+                      <div
+                        {...stylex.attrs(
+                          styles.moveRow,
+                          stab && styles.moveRowStab,
+                        )}
+                      >
+                        {#if activeMoveTab === "level_up"}
+                          <span {...stylex.attrs(styles.moveLevel)}
+                            >{m.level}</span
+                          >
+                        {/if}
+                        <TypeBadge type={m.type} size="xs" tooltip={false} />
+                        <span
+                          title={formatName(m.damage_class)}
+                          {...stylex.attrs(
+                            styles.moveClassIcon,
+                            m.damage_class === "physical"
+                              ? styles.moveClassPhysical
+                              : m.damage_class === "special"
+                                ? styles.moveClassSpecial
+                                : styles.moveClassStatus,
+                          )}
+                        >
+                          <Icon
+                            name={m.damage_class === "physical"
+                              ? "physical"
+                              : m.damage_class === "special"
+                                ? "special"
+                                : "status"}
+                            size="xs"
+                          />
+                          <span data-sr-only>{formatName(m.damage_class)}</span>
+                        </span>
+                        <a
+                          href={`${resolve("/reference")}?tab=moves&q=${encodeURIComponent(m.name)}`}
+                          {...stylex.attrs(styles.moveNameLink)}
+                          >{formatName(m.name)}</a
+                        >
+                        {#if stab && !m.power}
+                          <span {...stylex.attrs(styles.stabPill)}>STAB</span>
+                        {/if}
+                        <span {...stylex.attrs(styles.moveStats)}>
+                          {#if effPow != null}<span
+                              title={`Base ${m.power} · ${effPow} with 1.5× STAB`}
+                              {...stylex.attrs(styles.stabPower)}
+                              >{m.power}→{effPow}</span
+                            >{:else}{m.power ?? "—"}{/if}/{m.accuracy ??
+                            "—"}/{m.pp ?? "—"}
+                        </span>
+                        {#if m.power}
+                          <a
+                            href={`${resolve("/matchup")}?tab=calc&a=${pokemon?.name ?? ""}&move=${m.name}`}
+                            title="Test in Damage Calculator"
+                            aria-label={`Test ${formatName(m.name)} in Damage Calculator`}
+                            data-hit-expand
+                            {...stylex.attrs(styles.moveCalcLink)}
+                          >
+                            <Icon name="sword" size="xs" />
+                          </a>
+                        {/if}
+                      </div>
+                    {/snippet}
+                  </MoveTooltip>
+                {/each}
+              </div>
+            {/if}
           {/if}
         </section>
 
@@ -1141,186 +1404,6 @@
             </div>
           </section>
         {/if}
-
-        <!-- Full-Width Searchable Moves Ledger -->
-        <section id="moves" {...stylex.attrs(shared.panel, styles.bentoMoves)}>
-          <div {...stylex.attrs(styles.cardHead)}>
-            <h2 {...stylex.attrs(styles.sectionTitle)}>Learnable Moves</h2>
-          </div>
-
-          {#if movesLoading}
-            <div {...stylex.attrs(styles.loadingWrap)}>
-              <Pokeball spinning sx={styles.spinner} />
-            </div>
-          {:else if moves}
-            <!-- svelte-ignore a11y_interactive_supports_focus -->
-            <div
-              role="tablist"
-              aria-label="Move learn method"
-              onkeydown={(e) =>
-                tabListKeydown(
-                  e,
-                  visibleMoveTabs,
-                  activeMoveTab,
-                  (next) => (activeMoveTab = next),
-                )}
-              {...stylex.attrs(styles.moveTabs)}
-            >
-              {#each visibleMoveTabs as t}
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeMoveTab === t}
-                  tabindex={activeMoveTab === t ? 0 : -1}
-                  onclick={() => (activeMoveTab = t)}
-                  {...stylex.attrs(
-                    styles.moveTab,
-                    activeMoveTab === t
-                      ? styles.moveTabActive
-                      : styles.moveTabInactive,
-                    activeMoveTab === t
-                      ? dynamic.backgroundColor(`${primaryColor}25`)
-                      : null,
-                  )}
-                  >{MOVE_TAB_LABELS[t]} ({moveTabCounts[
-                    t as keyof typeof moveTabCounts
-                  ]})</button
-                >
-              {/each}
-            </div>
-
-            <div {...stylex.attrs(styles.moveControls)}>
-              <input
-                type="search"
-                bind:value={moveSearch}
-                placeholder="Filter moves..."
-                aria-label="Filter moves"
-                {...stylex.attrs(styles.moveSearch)}
-              />
-              <select
-                data-branded
-                bind:value={moveTypeFilter}
-                aria-label="Filter moves by type"
-                {...stylex.attrs(styles.moveSelect)}
-              >
-                <option value="">All types</option>
-                {#each ALL_TYPES as t}
-                  <option value={t}>{formatName(t)}</option>
-                {/each}
-              </select>
-              <select
-                data-branded
-                bind:value={moveClassFilter}
-                aria-label="Filter moves by category"
-                {...stylex.attrs(styles.moveSelect)}
-              >
-                <option value="">All categories</option>
-                <option value="physical">Physical</option>
-                <option value="special">Special</option>
-                <option value="status">Status</option>
-              </select>
-              <select
-                data-branded
-                bind:value={moveSort}
-                aria-label="Sort moves"
-                {...stylex.attrs(styles.moveSelect)}
-              >
-                <option value="default">Default order</option>
-                <option value="power">Power ↓</option>
-                <option value="accuracy">Accuracy ↓</option>
-                <option value="name">Name A–Z</option>
-              </select>
-              <button
-                type="button"
-                aria-pressed={stabOnly}
-                onclick={() => (stabOnly = !stabOnly)}
-                {...stylex.attrs(
-                  styles.stabBtn,
-                  stabOnly && styles.stabBtnActive,
-                )}
-              >
-                STAB only
-              </button>
-            </div>
-
-            {#if filteredMoves.length === 0}
-              <div {...stylex.attrs(styles.moveEmpty)}>
-                No moves match the current filter.
-              </div>
-            {:else}
-              <div {...stylex.attrs(styles.threeColGrid)}>
-                {#each filteredMoves as m}
-                  {@const stab = isStabMove(m)}
-                  {@const effPow =
-                    stab && m.power ? Math.floor(m.power * 1.5) : null}
-                  <MoveTooltip move={m}>
-                    {#snippet children()}
-                      <div
-                        {...stylex.attrs(
-                          styles.moveRow,
-                          stab && styles.moveRowStab,
-                        )}
-                      >
-                        {#if activeMoveTab === "level_up"}
-                          <span {...stylex.attrs(styles.moveLevel)}
-                            >{m.level}</span
-                          >
-                        {/if}
-                        <TypeBadge type={m.type} size="xs" tooltip={false} />
-                        <span
-                          title={formatName(m.damage_class)}
-                          {...stylex.attrs(
-                            styles.moveClassIcon,
-                            m.damage_class === "physical"
-                              ? styles.moveClassPhysical
-                              : m.damage_class === "special"
-                                ? styles.moveClassSpecial
-                                : styles.moveClassStatus,
-                          )}
-                        >
-                          <Icon
-                            name={m.damage_class === "physical"
-                              ? "physical"
-                              : m.damage_class === "special"
-                                ? "special"
-                                : "status"}
-                            size="xs"
-                          />
-                        </span>
-                        <a
-                          href={`${resolve("/reference")}?tab=moves&q=${encodeURIComponent(m.name)}`}
-                          {...stylex.attrs(styles.moveNameLink)}
-                          >{formatName(m.name)}</a
-                        >
-                        {#if stab && !m.power}
-                          <span {...stylex.attrs(styles.stabPill)}>STAB</span>
-                        {/if}
-                        <span {...stylex.attrs(styles.moveStats)}>
-                          {#if effPow != null}<span
-                              title={`Base ${m.power} · ${effPow} with 1.5× STAB`}
-                              {...stylex.attrs(styles.stabPower)}
-                              >{m.power}→{effPow}</span
-                            >{:else}{m.power ?? "—"}{/if}/{m.accuracy ??
-                            "—"}/{m.pp ?? "—"}
-                        </span>
-                        {#if m.power}
-                          <a
-                            href={`${resolve("/matchup")}?tab=calc&a=${pokemon?.name ?? ""}&move=${m.name}`}
-                            title="Test in Damage Calculator"
-                            aria-label={`Test ${formatName(m.name)} in Damage Calculator`}
-                            {...stylex.attrs(styles.moveCalcLink)}
-                          >
-                            <Icon name="sword" size="xs" />
-                          </a>
-                        {/if}
-                      </div>
-                    {/snippet}
-                  </MoveTooltip>
-                {/each}
-              </div>
-            {/if}
-          {/if}
-        </section>
       </div>
     {/if}
   </div>

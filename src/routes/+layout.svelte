@@ -24,6 +24,7 @@
   } from "#lib/storage.js";
   import { isActive, gotoRandomPokemon } from "#lib/navigation.js";
   import { quickInspector } from "#lib/inspector.svelte.js";
+  import { teamDock } from "#lib/team-dock.svelte.js";
   import { dismissAppLoader } from "#lib/loader.js";
   import LoadingBar from "#lib/components/LoadingBar.svelte";
   import Pokeball from "#lib/components/Pokeball.svelte";
@@ -65,6 +66,13 @@
 
   const pathname = $derived(page.url.pathname);
   const isHome = $derived(pathname === resolve("/"));
+  // The floating back-to-top button hides on phones while the expanded tray
+  // occupies the bottom of the viewport (tray is hidden on Team Builder).
+  const mobileTrayExpanded = $derived(
+    pathname !== resolve("/team-builder") &&
+      teamDock.members.length > 0 &&
+      !teamDock.collapsed,
+  );
   const themeActionLabel = $derived(
     theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
   );
@@ -208,13 +216,20 @@
     }
 
     function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented) return;
+      // Modal dialogs and menus consume shortcuts; never navigate or stack
+      // dialogs behind Quick Inspector, Shortcuts, mobile menu or a popover.
+      const overlayOpen = !!document.querySelector(
+        'dialog[data-modal][open], [popover]:popover-open:not([data-popover="tooltip"])',
+      );
       if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
+        if (overlayOpen && !paletteOpen) return;
         e.preventDefault();
         paletteOpen = !paletteOpen;
         return;
       }
 
-      if (paletteOpen) return;
+      if (paletteOpen || overlayOpen) return;
 
       const tag = (e.target as HTMLElement)?.tagName;
 
@@ -320,7 +335,7 @@
     }
   });
 
-  afterNavigate(({ to, shallow }) => {
+  afterNavigate(({ to, shallow, type }) => {
     if (shallow) return;
     if (mobileMenu?.matches(":popover-open")) mobileMenu.hidePopover();
     if (!to?.url) return;
@@ -343,7 +358,11 @@
       }
     }
 
-    if (!to.url.search) {
+    if (
+      !to.url.search &&
+      type !== "popstate" &&
+      pathname !== resolve("/team-builder")
+    ) {
       const saved = localStorage.getItem(`pageState:${pathname}`);
       if (saved) {
         goto(`${pathname}${saved}`, { replace: true });
@@ -353,7 +372,6 @@
 </script>
 
 <svelte:head>
-  <title>PokéRemote — Modern Pokédex</title>
   {#if import.meta.env.DEV}
     <link rel="stylesheet" href="/virtual:stylex.css" />
   {/if}
@@ -626,7 +644,10 @@
         bind:this={topBtn}
         type="button"
         onclick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-        {...stylex.attrs(styles.toTop)}
+        {...stylex.attrs(
+          styles.toTop,
+          mobileTrayExpanded && styles.toTopTrayOpen,
+        )}
         aria-label="Back to top"
         title="Back to top"
       >
@@ -665,7 +686,7 @@
   </div>
 
   <TeamDock {railCollapsed} />
-  <ToastHost />
+  <ToastHost {railCollapsed} />
   <QuickInspector
     name={quickInspector.name}
     onClose={() => quickInspector.close()}

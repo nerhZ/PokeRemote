@@ -1,7 +1,11 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
   import EvolutionChain from "./EvolutionChain.svelte";
-  import { type EvolutionStage, formatName } from "#lib/pokemon-types.js";
+  import {
+    type EvolutionStage,
+    formatName,
+    typeTextForColor,
+  } from "#lib/pokemon-types.js";
   import { resolve } from "$app/paths";
   import PokemonImage from "./PokemonImage.svelte";
   import { dynamic } from "../styles/dynamic.stylex";
@@ -73,7 +77,9 @@
         {...stylex.attrs(
           styles.name,
           stage.name !== currentName && styles.nameIdle,
-          stage.name === currentName ? dynamic.color(color) : null,
+          stage.name === currentName
+            ? dynamic.color(typeTextForColor(color))
+            : null,
         )}>{formatName(stage.name)}</span
       >
     </a>

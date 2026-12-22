@@ -3,6 +3,7 @@ import {
   DEX_ORDER,
   artworkUrl,
   computeTypeEffectiveness,
+  formatName,
   getGeneration,
   type ItemSummary,
   type MoveDetail,
@@ -14,13 +15,21 @@ import {
 } from "#lib/pokemon-types.js";
 
 const API_BASE = "https://pokeapi.co/api/v2";
+const LOAD_ERROR = "Couldn't load data. Check your connection and try again.";
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
 async function fetchJson(url: string): Promise<any> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (!res.ok) throw new Error(`Request failed: ${url}`);
-  return res.json();
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) {
+      // Keep the raw request URL out of user-facing error messages.
+      throw new Error(LOAD_ERROR);
+    }
+    return await res.json();
+  } catch {
+    throw new Error(LOAD_ERROR);
+  }
 }
 
 async function fetchResourceCount(endpoint: string): Promise<number | null> {
@@ -54,6 +63,18 @@ function parseIdFromUrl(url: string): number {
   return parseInt(url.split("/").filter(Boolean).pop() || "0", 10);
 }
 
+/** Match a raw API name or its formatted display name against a query. */
+function matchesNameQuery(name: string, query: string): boolean {
+  const raw = query.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!raw) return false;
+  const slug = raw.replace(/\s+/g, "-");
+  return (
+    name.includes(slug) ||
+    name.replace(/-/g, " ").includes(raw) ||
+    formatName(name).toLowerCase().includes(raw)
+  );
+}
+
 /** Memoized full name/id listing of an endpoint (fetched once per session). */
 function memoizedNameList(
   endpoint: string,
@@ -66,27 +87,52 @@ function memoizedNameList(
 }
 
 async function fetchPokemonResource(name: string): Promise<any> {
-  let response = await fetch(`${API_BASE}/pokemon/${name}`, {
-    signal: AbortSignal.timeout(30_000),
-  });
+  const loadError =
+    "Couldn't load Pokémon data. Check your connection and try again.";
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}/pokemon/${name}`, {
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw new Error(loadError);
+  }
   if (!response.ok) {
     // Some species have no /pokemon/{speciesName} resource; the default
     // variety carries a different name (basculin → basculin-red-striped,
     // basculegion → basculegion-male). Fall back to the default variety,
     // mirroring the grid cache's fetchEntry behavior.
+    let fallbackFailed = false;
     try {
-      const species = await fetchJson(`${API_BASE}/pokemon-species/${name}`);
-      const variety = species.varieties?.find((v: any) => v.is_default)?.pokemon
-        ?.name;
-      if (variety) {
-        response = await fetch(`${API_BASE}/pokemon/${variety}`, {
-          signal: AbortSignal.timeout(30_000),
-        });
+      const speciesRes = await fetch(`${API_BASE}/pokemon-species/${name}`, {
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (speciesRes.ok) {
+        const species = await speciesRes.json();
+        const variety = species.varieties?.find((v: any) => v.is_default)
+          ?.pokemon?.name;
+        if (variety) {
+          response = await fetch(`${API_BASE}/pokemon/${variety}`, {
+            signal: AbortSignal.timeout(30_000),
+          });
+        }
+      } else if (speciesRes.status !== 404) {
+        fallbackFailed = true;
       }
-    } catch {}
+    } catch {
+      fallbackFailed = true;
+    }
+    if (fallbackFailed) throw new Error(loadError);
   }
-  if (!response.ok) throw new Error("Pokemon not found");
-  return response.json();
+  if (!response.ok) {
+    if (response.status === 404) throw new Error("Pokémon not found.");
+    throw new Error(loadError);
+  }
+  try {
+    return await response.json();
+  } catch {
+    throw new Error(loadError);
+  }
 }
 
 /** First English entry of a PokeAPI localized list. */
@@ -231,7 +277,7 @@ async function fetchAbilityDetail(
   return {
     name: a.ability.name,
     is_hidden: !!a.is_hidden,
-    description: data.description,
+    description: data?.description ?? null,
   };
 }
 
@@ -371,12 +417,33 @@ async function fetchMoveDetails(
   return results;
 }
 
+/** Fetch move details with one retry pass for transient detail failures. */
+async function fetchMoveDetailsWithRetry(
+  names: string[],
+): Promise<(MoveDetail | null)[]> {
+  if (names.length === 0) return [];
+  const first = await fetchMoveDetails(names);
+  const failedNames = names.filter((_, i) => first[i] === null);
+  if (failedNames.length === 0) return first;
+  await new Promise((r) => setTimeout(r, 1000));
+  const retried = await fetchMoveDetails(failedNames);
+  const byName = new Map<string, MoveDetail>();
+  first.forEach((detail, i) => {
+    if (detail) byName.set(names[i], detail);
+  });
+  failedNames.forEach((name, i) => {
+    const detail = retried[i];
+    if (detail) byName.set(name, detail);
+  });
+  return names.map((name) => byName.get(name) ?? null);
+}
+
 // ── Move & ability detail caches (immutable data, validated by version only) ──
 
 const MOVE_CACHE_KEY = "pokeremote:move-cache";
 const MOVE_CACHE_VERSION = 4;
 const ABILITY_CACHE_KEY = "pokeremote:ability-cache";
-const ABILITY_CACHE_VERSION = 2;
+const ABILITY_CACHE_VERSION = 3;
 
 let _moveCache: Record<string, MoveDetail> | null = null;
 let _abilityCache: Record<string, CachedAbility> | null = null;
@@ -385,6 +452,12 @@ interface CachedAbility {
   description: string | null;
   generation: string | null;
   pokemon_count: number;
+}
+
+function isValidCachedAbility(
+  entry: CachedAbility | undefined,
+): entry is CachedAbility {
+  return !!entry && entry.description != null;
 }
 
 function moveCache(): Record<string, MoveDetail> {
@@ -397,11 +470,16 @@ function moveCache(): Record<string, MoveDetail> {
 }
 
 function abilityCache(): Record<string, CachedAbility> {
-  _abilityCache ??=
-    readCache<{ data: Record<string, CachedAbility> }>(
-      ABILITY_CACHE_KEY,
-      ABILITY_CACHE_VERSION,
-    )?.data ?? {};
+  if (!_abilityCache) {
+    const raw =
+      readCache<{ data: Record<string, CachedAbility> }>(
+        ABILITY_CACHE_KEY,
+        ABILITY_CACHE_VERSION,
+      )?.data ?? {};
+    _abilityCache = Object.fromEntries(
+      Object.entries(raw).filter(([, entry]) => isValidCachedAbility(entry)),
+    );
+  }
   return _abilityCache;
 }
 
@@ -419,9 +497,10 @@ function persistAbilityCache() {
 async function fetchAbilityData(
   name: string,
   url: string,
-): Promise<CachedAbility> {
+): Promise<CachedAbility | null> {
   const cache = abilityCache();
-  if (name in cache) return cache[name];
+  const cached = cache[name];
+  if (isValidCachedAbility(cached)) return cached;
   try {
     const ad = await fetchJson(url);
     const entry: CachedAbility = {
@@ -429,10 +508,10 @@ async function fetchAbilityData(
       generation: ad.generation?.name ?? null,
       pokemon_count: ad.pokemon?.length ?? 0,
     };
-    cache[name] = entry;
+    if (entry.description != null) cache[name] = entry;
     return entry;
   } catch {
-    return { description: null, generation: null, pokemon_count: 0 };
+    return null;
   }
 }
 
@@ -731,20 +810,22 @@ const fetchPokemonMoves = async (
   }
   collected.sort((a, b) => a.level - b.level);
 
-  const fetched = await fetchMoveDetails(collected.map((m) => m.name));
-  const detailed: MoveInfo[] = fetched.map((d, i) => {
+  const fetched = await fetchMoveDetailsWithRetry(collected.map((m) => m.name));
+  const detailed: MoveInfo[] = [];
+  fetched.forEach((d, i) => {
+    if (!d || d.type === "???") return;
     const m = collected[i];
-    return {
+    detailed.push({
       name: m.name,
       level: m.level,
-      type: d?.type ?? "???",
-      power: d?.power ?? null,
-      accuracy: d?.accuracy ?? null,
-      pp: d?.pp ?? null,
-      damage_class: d?.damage_class ?? "physical",
+      type: d.type,
+      power: d.power,
+      accuracy: d.accuracy,
+      pp: d.pp,
+      damage_class: d.damage_class,
       method: m.method,
-      effect: d?.effect ?? null,
-    };
+      effect: d.effect,
+    });
   });
 
   return {
@@ -867,28 +948,83 @@ export const getRandomPokemon = async (): Promise<{
 };
 
 const ITEMS_CACHE_KEY = "pokeremote:items";
-const ITEMS_CACHE_VERSION = 1;
+const ITEMS_CACHE_VERSION = 2;
 
 interface ItemsCache {
   version: number;
   count: number;
   results: ItemSummary[];
+  nextOffset?: number;
 }
 
-/** Fetch one item-list page and hydrate each entry's details, dropping failures. */
+function dedupeItemsById(items: ItemSummary[]): ItemSummary[] {
+  const seen = new Set<number>();
+  const out: ItemSummary[] = [];
+  for (const item of items) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+function isValidItemsCache(cached: ItemsCache | null): cached is ItemsCache {
+  return (
+    !!cached &&
+    cached.results.length > 0 &&
+    cached.results.every((item) => item.id > 0 && !!item.name)
+  );
+}
+
+/** Fetch item details with one retry pass for failed requests. */
+async function fetchItemDetailsWithRetry(
+  urls: string[],
+): Promise<{ items: ItemSummary[]; failed: number }> {
+  const details: (ItemSummary | null)[] = await Promise.all(
+    urls.map((url) => fetchItemDetail(url)),
+  );
+  let failedIdx = details
+    .map((detail, i) => (detail === null ? i : -1))
+    .filter((i) => i >= 0);
+  if (failedIdx.length > 0) {
+    await new Promise((r) => setTimeout(r, 1000));
+    await inBatches(failedIdx, 20, async (i) => {
+      details[i] = await fetchItemDetail(urls[i]);
+    });
+    failedIdx = details
+      .map((detail, i) => (detail === null ? i : -1))
+      .filter((i) => i >= 0);
+  }
+  const items = dedupeItemsById(
+    details.filter((detail): detail is ItemSummary => detail !== null),
+  );
+  return { items, failed: failedIdx.length };
+}
+
+/** Fetch one item-list page and hydrate each entry's details.
+    Retries failed details once; a page with remaining failures throws so no
+    partial page is persisted or skipped. */
 async function fetchItemPage(
   limit: number,
   offset: number,
-): Promise<{ count: number; results: ItemSummary[] }> {
+): Promise<{ count: number; results: ItemSummary[]; nextOffset: number }> {
   const data = await fetchJson(
     `${API_BASE}/item?limit=${limit}&offset=${offset}`,
   );
-  const results = (
-    await Promise.all(
-      data.results.map((item: any) => fetchItemDetail(item.url)),
-    )
-  ).filter((r): r is ItemSummary => r !== null);
-  return { count: data.count, results };
+  const requested: any[] = data.results ?? [];
+  const { items, failed } = await fetchItemDetailsWithRetry(
+    requested.map((item: any) => item.url),
+  );
+  if (failed > 0) {
+    throw new Error(
+      "Couldn't load items. Check your connection and try again.",
+    );
+  }
+  return {
+    count: data.count ?? requested.length,
+    results: items,
+    nextOffset: offset + requested.length,
+  };
 }
 
 export const getItemsList = async ({
@@ -901,7 +1037,7 @@ export const getItemsList = async ({
 }> => {
   if (offset === 0) {
     const cached = readCache<ItemsCache>(ITEMS_CACHE_KEY, ITEMS_CACHE_VERSION);
-    if (cached?.results.length) {
+    if (isValidItemsCache(cached)) {
       // Serve the cached first page immediately (offline-safe); validate the
       // live count in the background and rebuild only when it changed.
       validateInBackground(
@@ -911,30 +1047,43 @@ export const getItemsList = async ({
         cached.count,
         async (count) => {
           const page = await fetchItemPage(limit, 0);
-          // Never persist an empty result; it would otherwise come back as a
-          // permanent "no items" cache.
+          // Never persist an empty or partial result; it would otherwise come
+          // back as a permanent or broken "first page" cache.
           if (page.results.length === 0) return null;
-          return { count, results: page.results };
+          return {
+            count,
+            results: page.results,
+            nextOffset: page.nextOffset,
+          };
         },
       );
+      const cachedResults = dedupeItemsById(cached.results);
+      const results = cachedResults.slice(0, limit);
       return {
-        results: cached.results.slice(0, limit),
+        results,
         count: cached.count,
-        next_offset: Math.min(limit, cached.results.length),
+        next_offset:
+          results.length >= limit
+            ? results.length
+            : (cached.nextOffset ?? cachedResults.length),
       };
     }
   }
 
-  const { count, results } = await fetchItemPage(limit, offset);
+  const page = await fetchItemPage(limit, offset);
 
-  if (offset === 0 && results.length > 0) {
-    writeCache(ITEMS_CACHE_KEY, ITEMS_CACHE_VERSION, { count, results });
+  if (offset === 0 && page.results.length > 0) {
+    writeCache(ITEMS_CACHE_KEY, ITEMS_CACHE_VERSION, {
+      count: page.count,
+      results: page.results,
+      nextOffset: page.nextOffset,
+    });
   }
 
   return {
-    results,
-    count,
-    next_offset: offset + limit,
+    results: page.results,
+    count: page.count,
+    next_offset: page.nextOffset,
   };
 };
 
@@ -957,6 +1106,8 @@ export interface CachedPokemonSummary {
   gen: string;
   is_legendary: boolean;
   is_mythical: boolean;
+  /** True for a placeholder entry returned after a failed fetch. */
+  degraded: boolean;
 }
 
 interface GridCache {
@@ -966,13 +1117,19 @@ interface GridCache {
 }
 
 const GRID_CACHE_KEY = "pokeremote:grid-cache";
-const GRID_CACHE_VERSION = 6;
+const GRID_CACHE_VERSION = 7;
+
+function hasDegradedEntries(cached: GridCache): boolean {
+  return (
+    cached.data.length === 0 || cached.data.some((entry) => entry.degraded)
+  );
+}
 
 export async function getAllPokemonSummaries(
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ data: CachedPokemonSummary[]; fromCache: boolean }> {
   const cached = readCache<GridCache>(GRID_CACHE_KEY, GRID_CACHE_VERSION);
-  if (cached) {
+  if (cached && !hasDegradedEntries(cached)) {
     // Serve the cached grid immediately (no network round-trip before the
     // grid paints). Validate the species count in the background and rebuild
     // the cache only when it changed; when offline, keep what we have.
@@ -983,6 +1140,8 @@ export async function getAllPokemonSummaries(
       cached.speciesCount,
       async () => {
         const fresh = await buildGridCache(onProgress);
+        // Never overwrite a good cache with placeholder entries.
+        if (fresh.degraded > 0 || fresh.entries.length === 0) return null;
         return { speciesCount: fresh.count, data: fresh.entries };
       },
     );
@@ -990,17 +1149,32 @@ export async function getAllPokemonSummaries(
   }
 
   const fresh = await buildGridCache(onProgress);
-  writeCache(GRID_CACHE_KEY, GRID_CACHE_VERSION, {
-    speciesCount: fresh.count,
-    data: fresh.entries,
-  });
+  // An all-failed fetch must surface as an error (with retry) instead of a
+  // ready grid full of empty placeholders.
+  if (fresh.entries.length === 0 || fresh.degraded === fresh.entries.length) {
+    throw new Error(
+      "Couldn't load Pokémon data. Check your connection and try again.",
+    );
+  }
+  // Never persist a cache payload containing degraded entries; a partial
+  // failure can be shown for this session and rebuilt next time.
+  if (fresh.degraded === 0) {
+    writeCache(GRID_CACHE_KEY, GRID_CACHE_VERSION, {
+      speciesCount: fresh.count,
+      data: fresh.entries,
+    });
+  }
 
   return { data: fresh.entries, fromCache: false };
 }
 
 async function buildGridCache(
   onProgress?: (done: number, total: number) => void,
-): Promise<{ count: number; entries: CachedPokemonSummary[] }> {
+): Promise<{
+  count: number;
+  entries: CachedPokemonSummary[];
+  degraded: number;
+}> {
   const { results, count } = await fetchJson(
     `${API_BASE}/pokemon-species?limit=1025&offset=0`,
   );
@@ -1066,6 +1240,7 @@ async function buildGridCache(
         gen: getGeneration(speciesId),
         is_legendary: speciesData.is_legendary ?? false,
         is_mythical: speciesData.is_mythical ?? false,
+        degraded: !pokeData,
       } as CachedPokemonSummary;
     } catch {
       return {
@@ -1084,6 +1259,7 @@ async function buildGridCache(
         gen: getGeneration(speciesId),
         is_legendary: false,
         is_mythical: false,
+        degraded: true,
       } as CachedPokemonSummary;
     } finally {
       done++;
@@ -1101,7 +1277,7 @@ async function buildGridCache(
   entries.push(...(await Promise.all(results.map(fetchEntry))));
 
   // Retry entries whose fetches failed (e.g. rate-limited) once, in waves.
-  const failed = entries.filter((e) => e.types.length === 0);
+  const failed = entries.filter((e) => e.degraded);
   if (failed.length > 0) {
     await new Promise((r) => setTimeout(r, 1000));
     await inBatches(failed, 50, async (e) => {
@@ -1109,7 +1285,7 @@ async function buildGridCache(
         const s = results.find((x: any) => parseIdFromUrl(x.url) === e.id);
         if (!s) return;
         const fixed = await fetchEntry(s);
-        if (fixed.types.length > 0) {
+        if (!fixed.degraded) {
           Object.assign(e, fixed);
         }
       } catch {}
@@ -1118,7 +1294,8 @@ async function buildGridCache(
 
   entries.sort((a, b) => a.id - b.id);
 
-  return { count, entries };
+  const degraded = entries.filter((e) => e.degraded).length;
+  return { count, entries, degraded };
 }
 
 // ── Item search ──────────────────────────────────────────────────────────────
@@ -1126,35 +1303,83 @@ async function buildGridCache(
 export const getAllItemNames = memoizedNameList(`${API_BASE}/item`);
 export const getAllAbilityNames = memoizedNameList(`${API_BASE}/ability`);
 
-export async function searchItems(query: string): Promise<ItemSummary[]> {
-  const q = query.toLowerCase();
+export async function searchItems(query: string): Promise<{
+  items: ItemSummary[];
+  totalMatches: number;
+  truncated: boolean;
+  failed: number;
+}> {
+  const rawQuery = query.trim().toLowerCase();
+  if (!rawQuery)
+    return { items: [], totalMatches: 0, truncated: false, failed: 0 };
   const allNames = await getAllItemNames();
-  const matches = allNames.filter((n) => n.name.includes(q)).slice(0, 30);
-  return (
-    await Promise.all(
-      matches.map((m) => fetchItemDetail(`${API_BASE}/item/${m.id}`)),
-    )
-  ).filter((r): r is ItemSummary => r !== null);
+  const matching = allNames.filter((n) => matchesNameQuery(n.name, rawQuery));
+  const totalMatches = matching.length;
+  const capped = matching.slice(0, 30);
+  const { items, failed } = await fetchItemDetailsWithRetry(
+    capped.map((m) => `${API_BASE}/item/${m.id}`),
+  );
+  // All candidate detail fetches failed: surface an error instead of a
+  // misleading "no matches" state.
+  if (capped.length > 0 && items.length === 0) {
+    throw new Error(
+      "Couldn't search items. Check your connection and try again.",
+    );
+  }
+  return {
+    items,
+    totalMatches,
+    truncated: totalMatches > capped.length,
+    failed,
+  };
 }
 
-const _itemCategoryCache = new Map<string, Promise<ItemSummary[]>>();
+const _itemCategoryCache = new Map<
+  string,
+  Promise<{
+    items: ItemSummary[];
+    total: number;
+    truncated: boolean;
+    failed: number;
+  }>
+>();
 
-/** Fetch items belonging to one or more PokeAPI item-category slugs (memoized). */
-export function getItemsByCategories(slugs: string[]): Promise<ItemSummary[]> {
+/** Fetch items belonging to one or more PokeAPI item-category slugs (memoized when complete). */
+export function getItemsByCategories(slugs: string[]): Promise<{
+  items: ItemSummary[];
+  total: number;
+  truncated: boolean;
+  failed: number;
+}> {
   const key = slugs.join(",");
   const cached = _itemCategoryCache.get(key);
   if (cached) return cached;
   const promise = (async () => {
-    const lists = await Promise.all(
-      slugs.map((slug) =>
-        fetchJson(`${API_BASE}/item-category/${slug}`).catch(() => ({
-          items: [],
-        })),
-      ),
+    const fetchList = (slug: string) =>
+      fetchJson(`${API_BASE}/item-category/${slug}`);
+    const lists: (any | null)[] = await Promise.all(
+      slugs.map((slug) => fetchList(slug).catch(() => null)),
     );
+    const failedSlugs = slugs.filter((_, i) => lists[i] === null);
+    if (failedSlugs.length > 0) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const retried = await Promise.all(
+        failedSlugs.map((slug) => fetchList(slug).catch(() => null)),
+      );
+      failedSlugs.forEach((slug, i) => {
+        const idx = slugs.indexOf(slug);
+        if (idx >= 0 && retried[i]) lists[idx] = retried[i];
+      });
+    }
+    const okLists = lists.filter((l) => l !== null);
+    if (slugs.length > 0 && okLists.length < slugs.length) {
+      throw new Error(
+        "Couldn't load this item category. Check your connection and try again.",
+      );
+    }
     const urls: string[] = [];
     const seen = new Set<string>();
-    for (const l of lists) {
+    for (const l of okLists) {
       for (const it of l.items ?? []) {
         if (!seen.has(it.name)) {
           seen.add(it.name);
@@ -1162,8 +1387,18 @@ export function getItemsByCategories(slugs: string[]): Promise<ItemSummary[]> {
         }
       }
     }
-    const fetched = await inBatches(urls.slice(0, 120), 20, fetchItemDetail);
-    return fetched.filter((r): r is ItemSummary => r !== null);
+    const total = urls.length;
+    const capped = urls.slice(0, 120);
+    const { items, failed } = await fetchItemDetailsWithRetry(capped);
+    if (capped.length > 0 && items.length === 0) {
+      throw new Error(
+        "Couldn't load this item category. Check your connection and try again.",
+      );
+    }
+    const result = { items, total, truncated: total > capped.length, failed };
+    // Never memoize a partial category result; retry should refetch missing rows.
+    if (failed > 0) _itemCategoryCache.delete(key);
+    return result;
   })();
   _itemCategoryCache.set(key, promise);
   promise.catch(() => _itemCategoryCache.delete(key));
@@ -1187,15 +1422,16 @@ export async function getPokemonMetadata(name: string): Promise<{
   const moveNames: string[] = Array.from(
     new Set(data.moves.map((m: any) => m.move.name)),
   );
-  const moves = (await fetchMoveDetails(moveNames)).filter(
+  const moves = (await fetchMoveDetailsWithRetry(moveNames)).filter(
     (m): m is MoveDetail => m !== null,
   );
 
   const abilities = await Promise.all(
     data.abilities.map(async (a: any): Promise<AbilitySummary> => ({
       name: a.ability.name,
-      description: (await fetchAbilityData(a.ability.name, a.ability.url))
-        .description,
+      description:
+        (await fetchAbilityData(a.ability.name, a.ability.url))?.description ??
+        null,
     })),
   );
   persistAbilityCache();
@@ -1213,11 +1449,19 @@ export interface AbilityEntry {
 }
 
 const ABILITIES_CACHE_KEY = "pokeremote:abilities";
-const ABILITIES_CACHE_VERSION = 3;
+const ABILITIES_CACHE_VERSION = 4;
+
+function isValidAbilityEntry(entry: AbilityEntry): boolean {
+  return (
+    entry.effect != null &&
+    !(entry.generation == null && entry.pokemon_count === 0)
+  );
+}
 
 async function fetchAbilityEntry(name: string): Promise<AbilityEntry | null> {
   try {
     const data = await fetchAbilityData(name, `${API_BASE}/ability/${name}`);
+    if (!data || data.description == null) return null;
     return {
       name,
       generation: data.generation,
@@ -1234,24 +1478,50 @@ async function fetchAbilityEntry(name: string): Promise<AbilityEntry | null> {
 async function buildAbilityEntries(): Promise<{
   entries: AbilityEntry[];
   total: number;
+  failed: number;
 }> {
   const { results } = await fetchNameIdList(`${API_BASE}/ability`);
   const fetched = await inBatches(results, 20, (a) =>
     fetchAbilityEntry(a.name),
   );
-  const entries = fetched.filter((e): e is AbilityEntry => e !== null);
+  const entries: AbilityEntry[] = [];
+  const failedNames: string[] = [];
+  fetched.forEach((entry, i) => {
+    if (entry) entries.push(entry);
+    else failedNames.push(results[i].name);
+  });
+  // Retry failed abilities once in waves, mirroring the grid rebuild.
+  if (failedNames.length > 0) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const retried = await inBatches(failedNames, 20, (name) =>
+      fetchAbilityEntry(name),
+    );
+    for (const entry of retried) {
+      if (entry) entries.push(entry);
+    }
+  }
   persistAbilityCache();
   entries.sort((a, b) => a.name.localeCompare(b.name));
-  return { entries, total: results.length };
+  const failed = Math.max(0, results.length - entries.length);
+  return { entries, total: results.length, failed };
 }
 
 /** Full ability dex with details, cached in localStorage (validated by live count). */
-export async function getAllAbilities(): Promise<AbilityEntry[]> {
+export async function getAllAbilities(): Promise<{
+  entries: AbilityEntry[];
+  total: number;
+  failed: number;
+}> {
   const cached = readCache<{ data: AbilityEntry[]; total: number }>(
     ABILITIES_CACHE_KEY,
     ABILITIES_CACHE_VERSION,
   );
-  if (cached?.data.length) {
+  if (
+    cached &&
+    cached.data.length > 0 &&
+    cached.data.length === cached.total &&
+    cached.data.every(isValidAbilityEntry)
+  ) {
     // Serve the cached dex immediately (offline-safe); validate the live
     // count in the background and rebuild only when it changed.
     validateInBackground(
@@ -1260,23 +1530,28 @@ export async function getAllAbilities(): Promise<AbilityEntry[]> {
       `${API_BASE}/ability`,
       cached.total,
       async () => {
-        const { entries, total } = await buildAbilityEntries();
-        // Never persist an empty result; it would otherwise come back as a
-        // permanent "no abilities" cache.
-        if (entries.length === 0) return null;
+        const { entries, total, failed } = await buildAbilityEntries();
+        // Never persist an empty or partially failed dex.
+        if (failed > 0 || entries.length === 0) return null;
         return { data: entries, total };
       },
     );
-    return cached.data;
+    return { entries: cached.data, total: cached.total, failed: 0 };
   }
-  const { entries, total } = await buildAbilityEntries();
-  if (entries.length > 0) {
+  const { entries, total, failed } = await buildAbilityEntries();
+  if (entries.length === 0) {
+    throw new Error(
+      "Couldn't load abilities. Check your connection and try again.",
+    );
+  }
+  // Never persist ability list data when any row failed.
+  if (failed === 0) {
     writeCache(ABILITIES_CACHE_KEY, ABILITIES_CACHE_VERSION, {
       data: entries,
       total,
     });
   }
-  return entries;
+  return { entries, total, failed };
 }
 
 // ── Moves dex ────────────────────────────────────────────────────────────────
@@ -1289,35 +1564,59 @@ export async function getMovesTotal(): Promise<number> {
 }
 
 /** Search across all PokeAPI moves (not limited to the loaded infinite-scroll slices). */
-export async function searchMoves(query: string): Promise<MoveDetail[]> {
-  const q = query.trim().toLowerCase().replace(/\s+/g, "-");
-  if (!q) return [];
+export async function searchMoves(query: string): Promise<{
+  moves: MoveDetail[];
+  totalMatches: number;
+  truncated: boolean;
+  failed: number;
+}> {
+  const rawQuery = query.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!rawQuery)
+    return { moves: [], totalMatches: 0, truncated: false, failed: 0 };
   const all = await getAllMoveNames();
-  const matches = all
-    .filter(
-      (m) =>
-        m.name.includes(q) ||
-        m.name.replace(/-/g, " ").includes(query.trim().toLowerCase()),
-    )
-    .slice(0, 60)
-    .map((m) => m.name);
-  const fetched = await fetchMoveDetails(matches);
-  return fetched.filter((m): m is MoveDetail => m !== null);
+  const matching = all.filter((m) => matchesNameQuery(m.name, rawQuery));
+  const totalMatches = matching.length;
+  const matches = matching.slice(0, 60).map((m) => m.name);
+  const fetched = await fetchMoveDetailsWithRetry(matches);
+  const moves = fetched.filter((m): m is MoveDetail => m !== null);
+  // All candidate detail fetches failed: surface an error instead of a
+  // misleading "no matches" state.
+  if (matches.length > 0 && moves.length === 0) {
+    throw new Error(
+      "Couldn't search moves. Check your connection and try again.",
+    );
+  }
+  return {
+    moves,
+    totalMatches,
+    truncated: totalMatches > matches.length,
+    failed: fetched.length - moves.length,
+  };
 }
 
 /** A name-sorted slice of move details; already-fetched moves come from cache.
-    Returns the offset to resume from: every name in the requested range counts
-    as consumed even if its fetch failed, so paging never re-requests (and
-    duplicate) the tail of a partially-failed slice. */
+    Failed details are retried once, and the slice throws if any remain failed
+    so the caller never advances past missing moves or mistakes failure for
+    catalog exhaustion. */
 export async function getMovesSlice(
   offset: number,
   limit: number,
-): Promise<{ moves: MoveDetail[]; nextOffset: number }> {
+): Promise<{ moves: MoveDetail[]; nextOffset: number; requested: number }> {
   _sortedMoveNames ??= (await getAllMoveNames()).map((r) => r.name).sort();
   const names = _sortedMoveNames.slice(offset, offset + limit);
-  const fetched = await fetchMoveDetails(names);
+  if (names.length === 0) {
+    return { moves: [], nextOffset: offset, requested: 0 };
+  }
+  const fetched = await fetchMoveDetailsWithRetry(names);
+  const moves = fetched.filter((m): m is MoveDetail => m !== null);
+  if (moves.length !== names.length) {
+    throw new Error(
+      "Couldn't load moves. Check your connection and try again.",
+    );
+  }
   return {
-    moves: fetched.filter((m): m is MoveDetail => m !== null),
+    moves,
     nextOffset: offset + names.length,
+    requested: names.length,
   };
 }

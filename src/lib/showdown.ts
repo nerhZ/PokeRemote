@@ -53,6 +53,24 @@ const EV_LABELS: Record<string, keyof ShowdownEvs> = Object.fromEntries(
 
 const NATURE_NAMES = new Set(NATURES.map((n) => n.toLowerCase()));
 
+/** Lowercased Showdown property labels that may appear before a colon. */
+const SHOWDOWN_FIELD_NAMES = new Set([
+  "ability",
+  "level",
+  "happiness",
+  "friendship",
+  "tera type",
+  "evs",
+  "ivs",
+  "shiny",
+  "gender",
+  "nature",
+  "dynamax level",
+  "gigantamax",
+  "hidden power",
+  "pokeball",
+]);
+
 /** Strip accents, apostrophes, periods, colon and collapse whitespace. */
 function slugify(raw: string): string {
   return raw
@@ -137,6 +155,14 @@ export function moveNameToApi(raw: string): string {
   return slugify(raw.replace(/\[[^\]]*\]/g, ""));
 }
 
+/**
+ * Normalize a Showdown ability name ("Rough Skin", "Sword of Ruin") to the
+ * PokeAPI ability slug.
+ */
+export function abilityNameToApi(raw: string): string {
+  return slugify(raw.replace(/[()]/g, ""));
+}
+
 function parseShowdownEvs(raw: string): ShowdownEvs {
   const evs: ShowdownEvs = {};
   for (const part of raw.split("/")) {
@@ -191,13 +217,15 @@ export function parseShowdownTeam(text: string): ShowdownSet[] {
     }
     const colonIdx = line.indexOf(":");
     if (colonIdx > 0) {
-      if (!current) continue;
       const key = line.slice(0, colonIdx).trim().toLowerCase();
-      const value = line.slice(colonIdx + 1).trim();
-      if (key === "ability") current.ability = value;
-      else if (key === "nature") current.nature = value;
-      else if (key === "evs") current.evs = parseShowdownEvs(value);
-      continue;
+      if (SHOWDOWN_FIELD_NAMES.has(key)) {
+        if (!current) continue;
+        const value = line.slice(colonIdx + 1).trim();
+        if (key === "ability") current.ability = value;
+        else if (key === "nature") current.nature = value;
+        else if (key === "evs") current.evs = parseShowdownEvs(value);
+        continue;
+      }
     }
     // Showdown writes the nature on its own line without a colon:
     // "Jolly Nature". Only match real nature names so species headers like

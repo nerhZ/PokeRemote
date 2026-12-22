@@ -14,6 +14,8 @@
     position = "top",
     focusable = true,
     link = true,
+    tone = "attacker",
+    direction = "attacking",
   }: {
     type: string;
     size?: "xs" | "sm" | "md";
@@ -22,9 +24,13 @@
     /** Make the badge a tab stop (tooltip opens on focus). Dense grids opt
         out; thousands of tab stops would bury keyboard navigation. */
     focusable?: boolean;
-    /** Link to the type-filtered PokÃ©dex. Off when the badge sits inside
+    /** Link to the type-filtered Pokédex. Off when the badge sits inside
         another link or button, where a nested anchor is invalid. */
     link?: boolean;
+    /** Colour semantics for the type tooltip; "chart" matches the Type Chart. */
+    tone?: "attacker" | "chart";
+    /** Tooltip direction; "defending" lists what attacks this type. */
+    direction?: "attacking" | "defending";
   } = $props();
 </script>
 
@@ -33,29 +39,35 @@
 {/snippet}
 
 {#if link}
-  <a
-    href={resolve("/") + `?type=${type}`}
-    tabindex={focusable ? undefined : -1}
-    {...stylex.attrs(shared.grow)}
-  >
-    {#if tooltip}
-      <Tooltip popupSx={styles.tooltip} {position}>
-        {#snippet popup()}
-          <TypePopup {type} />
-        {/snippet}
-        {#snippet trigger()}
+  {#if tooltip}
+    <Tooltip popupSx={styles.tooltip} {position}>
+      {#snippet popup()}
+        <TypePopup {type} {tone} {direction} />
+      {/snippet}
+      {#snippet trigger()}
+        <a
+          href={resolve("/") + `?type=${type}`}
+          tabindex={focusable ? undefined : -1}
+          {...stylex.attrs(shared.grow)}
+        >
           {@render badge()}
-        {/snippet}
-      </Tooltip>
-    {:else}
+        </a>
+      {/snippet}
+    </Tooltip>
+  {:else}
+    <a
+      href={resolve("/") + `?type=${type}`}
+      tabindex={focusable ? undefined : -1}
+      {...stylex.attrs(shared.grow)}
+    >
       {@render badge()}
-    {/if}
-  </a>
+    </a>
+  {/if}
 {:else if tooltip}
   <span {...stylex.attrs(shared.grow)}>
     <Tooltip popupSx={styles.tooltip} {position}>
       {#snippet popup()}
-        <TypePopup {type} />
+        <TypePopup {type} {tone} {direction} />
       {/snippet}
       {#snippet trigger()}
         <TypeBadgeInner {type} {size} tabindex={focusable ? 0 : undefined} />

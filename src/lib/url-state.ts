@@ -16,6 +16,10 @@ export function pageUrlSync(
   return {
     push(params: URLSearchParams) {
       const q = params.toString();
+      // A query-less URL is the canonical "nothing selected" state. Clear the
+      // saved pageState first so the layout's afterNavigate restore does not
+      // resurrect the previous selection (e.g. removing the last team member).
+      if (!q) clearPageState();
       goto(q ? `${base}?${q}` : base, {
         replace: true,
         reset: false,
@@ -50,37 +54,38 @@ export function pageUrlSync(
 
 /**
  * Standard "select a Pokémon slot" flow: sets loading, fetches the detail,
- * drops stale responses via the effect-generation guard, then applies.
+ * drops stale responses via a lazy `isCurrent` check, then applies.
  * Failures surface through `onError` so pages can show feedback instead of
  * silently stopping the spinner.
  */
 export async function selectPokemonSlot(
   name: string,
   opts: {
-    gen?: number;
-    effectGen?: number;
+    /** Read live state after the await; return false when superseded. */
+    isCurrent?: () => boolean;
     setLoading: (loading: boolean) => void;
     apply: (pokemon: PokemonDetail) => void | Promise<void>;
     onError?: (message: string) => void;
   },
 ) {
+  const current = () => opts.isCurrent?.() !== false;
   opts.setLoading(true);
   try {
     const pokemon = await getPokemonDetail(name);
-    if (
-      opts.gen !== undefined &&
-      opts.effectGen !== undefined &&
-      opts.gen !== opts.effectGen
-    )
-      return;
+    if (!current()) return;
     await opts.apply(pokemon);
-  } catch {
+  } catch (e) {
+    if (!current()) return;
     // A failed load leaves the slot empty; tell the page so the user gets
-    // feedback (and a path to retry) instead of a silent spinner stop.
+    // feedback (and a path to retry) instead of a silent spinner stop. A
+    // missing species should prompt a spelling check, not a connection retry.
+    const notFound = e instanceof Error && /not found/i.test(e.message);
     opts.onError?.(
-      `Couldn't load ${formatName(name)} — check your connection and try again.`,
+      notFound
+        ? `Couldn't find ${formatName(name)} - check the spelling and try again.`
+        : `Couldn't load ${formatName(name)} - check your connection and try again.`,
     );
   } finally {
-    opts.setLoading(false);
+    if (current()) opts.setLoading(false);
   }
 }

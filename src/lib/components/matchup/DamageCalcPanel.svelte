@@ -25,7 +25,7 @@
 </script>
 
 <script lang="ts">
-  import { page } from "$app/state";
+  import { navigating, page } from "$app/state";
   import { resolve } from "$app/paths";
   import { getPokemonMoves } from "#lib/api.js";
   import { pageUrlSync } from "#lib/url-state.js";
@@ -63,10 +63,11 @@
   import EVInput from "#lib/components/EVInput.svelte";
   import PokemonImage from "#lib/components/PokemonImage.svelte";
   import { clamp } from "#lib/utils.js";
-  import { onMount, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../styles/dynamic.stylex";
+  import { normalizeDefEvs, swapCalcParams } from "./calc-params";
   import { styles } from "./DamageCalcPanel.styles";
 
   let {
@@ -101,9 +102,12 @@
   let moveList = $state<PokemonMoves | null>(null);
   let movesError = $state(false);
   let selectedMove = $state<MoveInfo | null>(null);
-  let pendingMoveName = $state<string | null>(null);
+  type PendingMove = { name: string | null; forName: string | null };
+  let pendingMove: PendingMove | null = null;
   let attLevel = $state(50);
   let defLevel = $state(50);
+  let attLevelDraft = $state("50");
+  let defLevelDraft = $state("50");
   let moveFilter = $state("");
 
   let attNature = $state("");
@@ -199,8 +203,89 @@
 
   function clampInt(raw: string, min: number, max: number, fallback: number) {
     const v = parseInt(raw, 10);
-    return Number.isNaN(v) ? fallback : clamp(v, min, max);
+    return Number.isFinite(v) ? clamp(v, min, max) : fallback;
   }
+
+  function parseLevel(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const v = Number(trimmed);
+    if (!Number.isFinite(v)) return null;
+    return clamp(Math.trunc(v), 1, 100);
+  }
+
+  function clampLevel(v: number, fallback = 50): number {
+    return Number.isFinite(v) ? clamp(Math.trunc(v), 1, 100) : fallback;
+  }
+
+  function setAttLevel(v: number) {
+    attLevel = clampLevel(v);
+    attLevelDraft = String(attLevel);
+  }
+
+  function setDefLevel(v: number) {
+    defLevel = clampLevel(v);
+    defLevelDraft = String(defLevel);
+  }
+
+  function handleAttLevelInput(input: HTMLInputElement) {
+    const raw = input.value;
+    const parsed = parseLevel(raw);
+    if (parsed === null) {
+      attLevelDraft = raw;
+      return;
+    }
+    attLevel = parsed;
+    const next = String(parsed);
+    attLevelDraft = next;
+    if (raw !== next) input.value = next;
+  }
+
+  function handleDefLevelInput(input: HTMLInputElement) {
+    const raw = input.value;
+    const parsed = parseLevel(raw);
+    if (parsed === null) {
+      defLevelDraft = raw;
+      return;
+    }
+    defLevel = parsed;
+    const next = String(parsed);
+    defLevelDraft = next;
+    if (raw !== next) input.value = next;
+  }
+
+  function commitAttLevel(input: HTMLInputElement) {
+    const parsed = parseLevel(input.value);
+    attLevel = parsed ?? clampLevel(attLevel);
+    attLevelDraft = String(attLevel);
+    if (input.value !== attLevelDraft) input.value = attLevelDraft;
+    syncUrl();
+  }
+
+  function commitDefLevel(input: HTMLInputElement) {
+    const parsed = parseLevel(input.value);
+    defLevel = parsed ?? clampLevel(defLevel);
+    defLevelDraft = String(defLevel);
+    if (input.value !== defLevelDraft) input.value = defLevelDraft;
+    syncUrl();
+  }
+
+  function normalizeAttLevel(input: HTMLInputElement) {
+    const parsed = parseLevel(input.value);
+    attLevel = parsed ?? clampLevel(attLevel);
+    attLevelDraft = String(attLevel);
+    if (input.value !== attLevelDraft) input.value = attLevelDraft;
+  }
+
+  function normalizeDefLevel(input: HTMLInputElement) {
+    const parsed = parseLevel(input.value);
+    defLevel = parsed ?? clampLevel(defLevel);
+    defLevelDraft = String(defLevel);
+    if (input.value !== defLevelDraft) input.value = defLevelDraft;
+  }
+
+  let attLevelSafe = $derived(clampLevel(attLevel));
+  let defLevelSafe = $derived(clampLevel(defLevel));
 
   function baseStat(p: PokemonDetail, name: string): number {
     return p.stats.find((s) => s.name === name)?.base_stat ?? 0;
@@ -220,9 +305,35 @@
     savedTeams = getSavedTeams().filter((t) => t.names.length > 0);
   });
 
+  const matchupPath = resolve("/matchup");
+  let destroyed = false;
+  function isOnMatchup() {
+    return !destroyed && page.url.pathname === matchupPath;
+  }
+  function isLeavingMatchup() {
+    const target = navigating?.to?.url.pathname;
+    return !!target && target !== matchupPath;
+  }
+  function isActiveMatchup() {
+    return isOnMatchup() && !isLeavingMatchup();
+  }
+  function activeCalcSearchParams() {
+    const pending =
+      navigating?.to?.url.pathname === page.url.pathname
+        ? navigating.to.url.searchParams
+        : null;
+    return pending ?? page.url.searchParams;
+  }
+
+  onDestroy(() => {
+    destroyed = true;
+    pendingMove = null;
+  });
+
   let lastCalcQuery = "";
   $effect(() => {
-    const sp = page.url.searchParams;
+    const sp = activeCalcSearchParams();
+    if (!isActiveMatchup()) return;
     const serialized = serializeCalcParams(sp);
     if (serialized === lastCalcQuery) return;
     lastCalcQuery = serialized;
@@ -248,14 +359,14 @@
     const dsg = sp.get("dsg");
     const r = sp.get("r");
 
-    attLevel = al ? clampInt(al, 1, 100, 50) : 50;
-    defLevel = dl ? clampInt(dl, 1, 100, 50) : 50;
+    setAttLevel(al ? clampInt(al, 1, 100, 50) : 50);
+    setDefLevel(dl ? clampInt(dl, 1, 100, 50) : 50);
     attNature = n && n in NATURE_STAT_MODS ? n : "";
     defNature = dn && dn in NATURE_STAT_MODS ? dn : "";
     attIv = ai ? clampInt(ai, 0, 31, 31) : 31;
     defIv = di ? clampInt(di, 0, 31, 31) : 31;
     attEvs = ae ? evsDecode(ae) : zeroEvs();
-    defEvs = de ? evsDecode(de) : zeroEvs();
+    defEvs = de ? normalizeDefEvs(evsDecode(de)) : zeroEvs();
     attItem = it ? matchCalcItem(ATTACK_ITEMS, it) || it : "";
     defItem = dt ? matchCalcItem(DEFENSE_ITEMS, dt) || dt : "";
     weather = w && WEATHER_OPTIONS.some((o) => o.value === w) ? w : "";
@@ -269,13 +380,18 @@
     roll = r === "min" || r === "max" ? r : "random";
 
     if (mv) {
-      pendingMoveName = mv;
       if (moveList) {
         selectedMove =
           flattenMoves(moveList).find((m) => m.name === mv) ?? selectedMove;
+        pendingMove = null;
+      } else {
+        pendingMove = {
+          name: mv,
+          forName: untrack(() => attacker?.name) ?? null,
+        };
       }
     } else {
-      pendingMoveName = null;
+      pendingMove = null;
       selectedMove = null;
     }
   });
@@ -283,8 +399,8 @@
   function buildCalcParams(): URLSearchParams {
     const params = new URLSearchParams();
     if (selectedMove) params.set("move", selectedMove.name);
-    if (attLevel !== 50) params.set("al", String(attLevel));
-    if (defLevel !== 50) params.set("dl", String(defLevel));
+    if (attLevelSafe !== 50) params.set("al", String(attLevelSafe));
+    if (defLevelSafe !== 50) params.set("dl", String(defLevelSafe));
     if (attNature) params.set("n", attNature);
     if (defNature) params.set("dn", defNature);
     if (attIv !== 31) params.set("ai", String(attIv));
@@ -306,6 +422,7 @@
   }
 
   function syncUrl() {
+    if (!isActiveMatchup()) return;
     const params = buildCalcParams();
     lastCalcQuery = serializeCalcParams(params);
     sync.pushMerged(params, CALC_PARAM_KEYS);
@@ -317,8 +434,9 @@
    * URL update so the two navigations cannot race or resurrect stale params.
    */
   export function swapSides(): URLSearchParams {
-    const prevAttLevel = attLevel;
-    const prevDefLevel = defLevel;
+    const params = swapCalcParams(buildCalcParams());
+    const prevAttLevel = attLevelSafe;
+    const prevDefLevel = defLevelSafe;
     const prevAttNature = attNature;
     const prevDefNature = defNature;
     const prevAttIv = attIv;
@@ -328,30 +446,31 @@
     const prevAttStage = attStage;
     const prevDefStage = defStage;
 
-    attLevel = prevDefLevel;
-    defLevel = prevAttLevel;
+    setAttLevel(prevDefLevel);
+    setDefLevel(prevAttLevel);
     attNature = prevDefNature;
     defNature = prevAttNature;
     attIv = prevDefIv;
     defIv = prevAttIv;
-    attEvs = prevDefEvs;
-    defEvs = prevAttEvs;
+    attEvs = normalizeDefEvs(prevDefEvs);
+    // The defender EV grid only exposes HP / Def / SpD / Spe, so drop the
+    // attacker's Atk / SpA EVs when moving them into the defender slot.
+    defEvs = normalizeDefEvs(prevAttEvs);
     attStage = prevDefStage;
     defStage = prevAttStage;
     attItem = "";
     defItem = "";
     selectedMove = null;
-    pendingMoveName = null;
+    pendingMove = null;
     moveList = null;
     loadedAttName = "";
-    const params = buildCalcParams();
     lastCalcQuery = serializeCalcParams(params);
     return params;
   }
 
   export function resetCalc() {
-    attLevel = 50;
-    defLevel = 50;
+    setAttLevel(50);
+    setDefLevel(50);
     attNature = "";
     defNature = "";
     attItem = "";
@@ -370,7 +489,7 @@
     defStage = 0;
     roll = "random";
     selectedMove = null;
-    pendingMoveName = null;
+    pendingMove = null;
     moveList = null;
     movesError = false;
     moveFilter = "";
@@ -398,6 +517,7 @@
 
   let loadedAttName = "";
   async function loadAttackerMoves(p: PokemonDetail) {
+    if (destroyed || !untrack(() => isActiveMatchup())) return;
     const fetchName = p.name;
     selectedMove = null;
     moveList = null;
@@ -405,18 +525,30 @@
     moveFilter = "";
     try {
       let m = await getPokemonMoves(fetchName);
+      if (!isActiveMatchup()) return;
       if ((!m || flattenMoves(m).length === 0) && p.name !== p.species_name) {
         m = await getPokemonMoves(p.species_name);
+        if (!isActiveMatchup()) return;
       }
       if (untrack(() => attacker?.name) !== fetchName) return;
       moveList = m;
-      const targetMove =
-        pendingMoveName ?? untrack(() => page.url.searchParams.get("move"));
-      if (targetMove && m) {
-        selectedMove =
-          flattenMoves(m).find((mv) => mv.name === targetMove) ?? null;
-      }
+      const currentPending = pendingMove;
+      const matchesPending =
+        currentPending !== null &&
+        (currentPending.forName === null ||
+          currentPending.forName === fetchName ||
+          currentPending.forName === p.species_name);
+      const targetMove = matchesPending
+        ? currentPending.name
+        : untrack(() => page.url.searchParams.get("move"));
+      if (matchesPending) pendingMove = null;
+      selectedMove =
+        targetMove && m
+          ? (flattenMoves(m).find((mv) => mv.name === targetMove) ?? null)
+          : null;
+      if (matchesPending) syncUrl();
     } catch {
+      if (!isActiveMatchup()) return;
       if (untrack(() => attacker?.name) !== fetchName) return;
       movesError = true;
     }
@@ -427,17 +559,26 @@
     const name = p?.name ?? "";
     if (name === loadedAttName) return;
     loadedAttName = name;
-    if (p) {
-      void loadAttackerMoves(p);
-    } else {
+    if (!p) {
+      pendingMove = null;
       selectedMove = null;
       moveList = null;
       movesError = false;
+      return;
     }
+    if (
+      pendingMove &&
+      pendingMove.forName !== null &&
+      pendingMove.forName !== name &&
+      pendingMove.forName !== p.species_name
+    ) {
+      pendingMove = null;
+    }
+    void loadAttackerMoves(p);
   });
 
   function applySavedTeammate(side: "att" | "def", rawValue: string) {
-    if (!rawValue) return;
+    if (!isActiveMatchup() || !rawValue) return;
     const [tiRaw, miRaw] = rawValue.split(":");
     const t = savedTeams[Number(tiRaw)];
     const mi = Number(miRaw);
@@ -452,11 +593,28 @@
       attEvs = evs;
       attItem = matchCalcItem(ATTACK_ITEMS, rawItem);
       const firstMove = t.moves[mi]?.find(Boolean) ?? null;
-      pendingMoveName = firstMove;
-      onSelectAttacker(memberName);
+      const alreadyCurrent = attacker?.name === memberName;
+      if (alreadyCurrent) {
+        searchAtt = memberName;
+        selectedMove = null;
+        if (moveList) {
+          selectedMove = firstMove
+            ? (flattenMoves(moveList).find((mv) => mv.name === firstMove) ??
+              null)
+            : null;
+          pendingMove = null;
+        } else {
+          pendingMove = { name: firstMove, forName: memberName };
+          if (attacker && movesError) void loadAttackerMoves(attacker);
+        }
+      } else {
+        selectedMove = null;
+        pendingMove = { name: firstMove, forName: memberName };
+        onSelectAttacker(memberName);
+      }
     } else {
       defNature = nature in NATURE_STAT_MODS ? nature : "";
-      defEvs = evs;
+      defEvs = normalizeDefEvs(evs);
       defItem = matchCalcItem(DEFENSE_ITEMS, rawItem);
       onSelectDefender(memberName);
     }
@@ -465,7 +623,7 @@
 
   function pickMove(m: MoveInfo) {
     selectedMove = m;
-    pendingMoveName = m.name;
+    pendingMove = null;
     syncUrl();
   }
 
@@ -520,9 +678,9 @@
   }
 
   type DamageResult =
-    | { noDamage: true; label: string }
+    | { kind: "message"; label: string }
     | {
-        noDamage: false;
+        kind: "damage";
         min: number;
         max: number;
         minPct: number;
@@ -557,11 +715,17 @@
 
   function computeMove(move: MoveInfo): DamageResult | null {
     if (!attacker || !defender) return null;
-    if (!move.power)
+    if (move.damage_class === "status")
       return {
-        noDamage: true as const,
+        kind: "message",
         label: "This move deals no direct damage.",
       };
+    if (move.power == null || move.power <= 0)
+      return {
+        kind: "message",
+        label: `${formatName(move.name)} has variable power, which this calculator doesn't support yet. Pick a fixed-power move.`,
+      };
+    const power = move.power;
 
     const isSpecial = move.damage_class === "special";
     const atkKey = isSpecial ? "special-attack" : "attack";
@@ -575,20 +739,20 @@
     const defEv = defEvs[isSpecial ? "spd" : "def"];
     const hpEv = defEvs.hp;
 
-    const atk = statValue(baseAtk, attLevel, {
+    const atk = statValue(baseAtk, attLevelSafe, {
       iv: attIv,
       ev: atkEv,
       nature,
       statKey: atkKey,
     });
     const defNatureMods = defNature ? NATURE_STAT_MODS[defNature] : null;
-    const def = statValue(baseDef, defLevel, {
+    const def = statValue(baseDef, defLevelSafe, {
       iv: defIv,
       ev: defEv,
       nature: defNatureMods,
       statKey: defKey,
     });
-    const hp = statValue(baseHp, defLevel, {
+    const hp = statValue(baseHp, defLevelSafe, {
       iv: defIv,
       ev: hpEv,
       hp: true,
@@ -610,7 +774,7 @@
 
     if (effectiveness === 0)
       return {
-        noDamage: true as const,
+        kind: "message",
         label: `${formatName(defender.name)} is immune to ${formatName(move.type)} moves - no effect.`,
       };
 
@@ -640,8 +804,8 @@
             ? 0.5
             : 1;
       return calculateDamage({
-        level: attLevel,
-        power: move.power!,
+        level: attLevelSafe,
+        power,
         attack: stagedAtk,
         defense: isCritical
           ? stagedDefBase
@@ -679,6 +843,7 @@
       conditions.push(roll === "min" ? "Min roll" : "Max roll");
 
     return {
+      kind: "damage",
       min,
       max,
       minPct: Math.round((min / hp) * 100),
@@ -705,7 +870,6 @@
       ko,
       critRange,
       conditions,
-      noDamage: false as const,
     };
   }
 
@@ -752,8 +916,8 @@
           x,
         ): x is {
           move: MoveInfo;
-          result: Extract<DamageResult, { noDamage: false }>;
-        } => !!x.result && !x.result.noDamage && x.result.max > 0,
+          result: Extract<DamageResult, { kind: "damage" }>;
+        } => !!x.result && x.result.kind === "damage" && x.result.max > 0,
       )
       .sort((a, b) => b.result.max - a.result.max)
       .slice(0, 5);
@@ -761,7 +925,7 @@
 
   let attSpeed = $derived(
     attacker
-      ? statValue(baseStat(attacker, "speed"), attLevel, {
+      ? statValue(baseStat(attacker, "speed"), attLevelSafe, {
           iv: attIv,
           ev: attEvs.spe,
           nature: attNature ? NATURE_STAT_MODS[attNature] : null,
@@ -771,7 +935,7 @@
   );
   let defSpeed = $derived(
     defender
-      ? statValue(baseStat(defender, "speed"), defLevel, {
+      ? statValue(baseStat(defender, "speed"), defLevelSafe, {
           iv: defIv,
           ev: defEvs.spe,
           nature: defNature ? NATURE_STAT_MODS[defNature] : null,
@@ -873,7 +1037,11 @@
 
 <div {...stylex.attrs(styles.calcFlow)}>
   <div {...stylex.attrs(styles.resultArea)}>
-    {#if !attacker || !defender}
+    {#if (!attacker || !defender) && (loadingAtt || loadingDef)}
+      <div {...stylex.attrs(shared.panel, styles.loadingPanel)}>
+        <Pokeball spinning sx={styles.pokeballMd} />
+      </div>
+    {:else if !attacker || !defender}
       <EmptyState
         title="Set up a calculation"
         subtitle="Choose attacker, a damaging move, and a defender to see damage ranges."
@@ -884,15 +1052,9 @@
           <Pokeball spinning sx={styles.pokeballMd} />
         </div>
       {:else if movesError}
-        <div {...stylex.attrs(shared.panel, styles.errorPanel)}>
-          <p {...stylex.attrs(styles.errorMessage)}>
-            Couldn't load {formatName(attacker.name)}'s moves — check your
-            connection.
-          </p>
-          <button
-            onclick={() => attacker && loadAttackerMoves(attacker)}
-            {...stylex.attrs(styles.retryButton)}>Try again</button
-          >
+        <div {...stylex.attrs(shared.panel, styles.noMovesPanel)}>
+          Move suggestions are unavailable because {formatName(attacker.name)}'s
+          moves didn't load. Use Retry in the Attacker panel below.
         </div>
       {:else if bestMoves.length > 0}
         <div {...stylex.attrs(shared.panel)}>
@@ -904,15 +1066,17 @@
         </div>
       {:else}
         <div {...stylex.attrs(shared.panel, styles.noMovesPanel)}>
-          No damaging moves available for {formatName(attacker.name)} against{" "}
-          {formatName(defender.name)}.
+          No fixed-power damaging moves available for {formatName(
+            attacker.name,
+          )}
+          against {formatName(defender.name)}.
         </div>
       {/if}
-    {:else if damageResult?.noDamage}
-      <div {...stylex.attrs(shared.panel, styles.noDamagePanel)}>
+    {:else if damageResult?.kind === "message"}
+      <div {...stylex.attrs(shared.panel, styles.resultMessagePanel)}>
         {damageResult.label}
       </div>
-    {:else if damageResult && !damageResult.noDamage}
+    {:else if damageResult?.kind === "damage"}
       <div {...stylex.attrs(shared.panel)}>
         <div {...stylex.attrs(styles.resultHeader)}>
           <h2 {...stylex.attrs(styles.resultTitle)}>Result</h2>
@@ -967,9 +1131,9 @@
             <div
               {...stylex.attrs(
                 styles.resultStatValue,
-                (damageResult.effectiveness ?? 1) >= 2
+                damageResult.effectiveness >= 2
                   ? styles.resultStrong
-                  : (damageResult.effectiveness ?? 1) < 1
+                  : damageResult.effectiveness < 1
                     ? styles.resultResist
                     : styles.resultNeutral,
               )}
@@ -1006,7 +1170,7 @@
       </div>
     {/if}
 
-    {#if bestMoves.length > 0 && damageResult?.noDamage}
+    {#if bestMoves.length > 0 && damageResult?.kind === "message"}
       <div {...stylex.attrs(shared.panel)}>
         {@render bestMovesList()}
       </div>
@@ -1029,127 +1193,127 @@
         </p>{/if}
       {#if attacker}
         {@render selectedCard(attacker)}
-        {#if moveList}
-          <div {...stylex.attrs(styles.levelRow)}>
-            <span {...stylex.attrs(styles.levelLabel)}>Level</span>
-            <input
-              type="number"
-              bind:value={attLevel}
-              onchange={syncUrl}
-              min={1}
-              max={100}
-              aria-label="Attacker level"
-              {...stylex.attrs(styles.levelInput)}
+        <div {...stylex.attrs(styles.levelRow)}>
+          <span {...stylex.attrs(styles.levelLabel)}>Level</span>
+          <input
+            type="number"
+            value={attLevelDraft}
+            oninput={(e) => handleAttLevelInput(e.currentTarget)}
+            onchange={(e) => commitAttLevel(e.currentTarget)}
+            onblur={(e) => normalizeAttLevel(e.currentTarget)}
+            min={1}
+            max={100}
+            aria-label="Attacker level"
+            {...stylex.attrs(styles.levelInput)}
+          />
+        </div>
+        <div {...stylex.attrs(styles.natureItemGrid)}>
+          <select
+            data-branded
+            value={attNature}
+            onchange={(e) => {
+              attNature = e.currentTarget.value;
+              syncUrl();
+            }}
+            aria-label="Attacker nature"
+            {...stylex.attrs(shared.nativeSelect)}
+          >
+            <option value="">Neutral nature</option>
+            {#each NATURE_OPTIONS as opt}
+              <option value={opt.value}
+                >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
+              >
+            {/each}
+          </select>
+          <select
+            data-branded
+            value={attItem}
+            onchange={(e) => {
+              attItem = e.currentTarget.value;
+              syncUrl();
+            }}
+            aria-label="Attacker held item"
+            {...stylex.attrs(shared.nativeSelect)}
+          >
+            <option value="">No item</option>
+            {#each ATTACK_ITEMS as item}
+              <option value={item.label}>{item.label}</option>
+            {/each}
+          </select>
+        </div>
+        {@const attNatureMods = attNature ? NATURE_STAT_MODS[attNature] : null}
+        {@const attAtkVal = statValue(
+          baseStat(attacker, "attack"),
+          attLevelSafe,
+          {
+            iv: attIv,
+            ev: attEvs.atk,
+            nature: attNatureMods,
+            statKey: "attack",
+          },
+        )}
+        {@const attSpaVal = statValue(
+          baseStat(attacker, "special-attack"),
+          attLevelSafe,
+          {
+            iv: attIv,
+            ev: attEvs.spa,
+            nature: attNatureMods,
+            statKey: "special-attack",
+          },
+        )}
+        <details {...stylex.attrs(styles.advancedBox)}>
+          <summary {...stylex.attrs(styles.advancedSummary)}>
+            EVs, IVs, stat stage &amp; computed stats
+            {#if attAdvancedCount > 0}
+              <span {...stylex.attrs(styles.summaryBadge)}
+                >{attAdvancedCount} custom</span
+              >
+            {/if}
+          </summary>
+          <div {...stylex.attrs(styles.evWrap, styles.advancedBody)}>
+            <EVInput
+              evs={attEvs}
+              oninput={setAttEv}
+              onpreset={(evs) => {
+                attEvs = evs;
+                syncUrl();
+              }}
+              iv={attIv}
+              onIvInput={(v) => (attIv = v)}
+              onIvChange={syncUrl}
             />
           </div>
-          <div {...stylex.attrs(styles.natureItemGrid)}>
+          <div {...stylex.attrs(styles.stageRow)}>
+            <span {...stylex.attrs(styles.levelLabel)}>Offense Stage</span>
             <select
               data-branded
-              value={attNature}
-              onchange={(e) => {
-                attNature = e.currentTarget.value;
-                syncUrl();
-              }}
-              aria-label="Attacker nature"
-              {...stylex.attrs(shared.nativeSelect)}
+              bind:value={attStage}
+              onchange={syncUrl}
+              aria-label="Attacker stat stage"
+              {...stylex.attrs(styles.stageSelect)}
             >
-              <option value="">Neutral nature</option>
-              {#each NATURE_OPTIONS as opt}
-                <option value={opt.value}
-                  >{opt.value}{opt.meta ? ` (${opt.meta})` : ""}</option
-                >
-              {/each}
-            </select>
-            <select
-              data-branded
-              value={attItem}
-              onchange={(e) => {
-                attItem = e.currentTarget.value;
-                syncUrl();
-              }}
-              aria-label="Attacker held item"
-              {...stylex.attrs(shared.nativeSelect)}
-            >
-              <option value="">No item</option>
-              {#each ATTACK_ITEMS as item}
-                <option value={item.label}>{item.label}</option>
+              {#each STAGE_OPTIONS as st}
+                <option value={st}>{st > 0 ? `+${st}` : st}</option>
               {/each}
             </select>
           </div>
-          {@const attNatureMods = attNature
-            ? NATURE_STAT_MODS[attNature]
-            : null}
-          {@const attAtkVal = statValue(
-            baseStat(attacker, "attack"),
-            attLevel,
-            {
-              iv: attIv,
-              ev: attEvs.atk,
-              nature: attNatureMods,
-              statKey: "attack",
-            },
-          )}
-          {@const attSpaVal = statValue(
-            baseStat(attacker, "special-attack"),
-            attLevel,
-            {
-              iv: attIv,
-              ev: attEvs.spa,
-              nature: attNatureMods,
-              statKey: "special-attack",
-            },
-          )}
-          <details {...stylex.attrs(styles.advancedBox)}>
-            <summary {...stylex.attrs(styles.advancedSummary)}>
-              EVs, IVs, stat stage &amp; computed stats
-              {#if attAdvancedCount > 0}
-                <span {...stylex.attrs(styles.summaryBadge)}
-                  >{attAdvancedCount} custom</span
-                >
-              {/if}
-            </summary>
-            <div {...stylex.attrs(styles.evWrap, styles.advancedBody)}>
-              <EVInput
-                evs={attEvs}
-                oninput={setAttEv}
-                onpreset={(evs) => {
-                  attEvs = evs;
-                  syncUrl();
-                }}
-                iv={attIv}
-                onIvInput={(v) => (attIv = v)}
-                onIvChange={syncUrl}
-              />
+          <div {...stylex.attrs(styles.statGrid, styles.evWrap)}>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>Attack</div>
+              <div {...stylex.attrs(styles.statValue)}>{attAtkVal}</div>
             </div>
-            <div {...stylex.attrs(styles.stageRow)}>
-              <span {...stylex.attrs(styles.levelLabel)}>Offense Stage</span>
-              <select
-                data-branded
-                bind:value={attStage}
-                onchange={syncUrl}
-                aria-label="Attacker stat stage"
-                {...stylex.attrs(styles.stageSelect)}
-              >
-                {#each STAGE_OPTIONS as st}
-                  <option value={st}>{st > 0 ? `+${st}` : st}</option>
-                {/each}
-              </select>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>Sp. Atk</div>
+              <div {...stylex.attrs(styles.statValue)}>{attSpaVal}</div>
             </div>
-            <div {...stylex.attrs(styles.statGrid, styles.evWrap)}>
-              <div {...stylex.attrs(styles.statTile)}>
-                <div {...stylex.attrs(styles.statLabel)}>Attack</div>
-                <div {...stylex.attrs(styles.statValue)}>{attAtkVal}</div>
-              </div>
-              <div {...stylex.attrs(styles.statTile)}>
-                <div {...stylex.attrs(styles.statLabel)}>Sp. Atk</div>
-                <div {...stylex.attrs(styles.statValue)}>{attSpaVal}</div>
-              </div>
-              <div {...stylex.attrs(styles.statTile)}>
-                <div {...stylex.attrs(styles.statLabel)}>Speed</div>
-                <div {...stylex.attrs(styles.statValue)}>{attSpeed}</div>
-              </div>
+            <div {...stylex.attrs(styles.statTile)}>
+              <div {...stylex.attrs(styles.statLabel)}>Speed</div>
+              <div {...stylex.attrs(styles.statValue)}>{attSpeed}</div>
             </div>
-          </details>
+          </div>
+        </details>
+        {#if moveList}
           <div {...stylex.attrs(styles.moveFilterWrap)}>
             <input
               type="search"
@@ -1189,6 +1353,27 @@
               </MoveTooltip>
             {/each}
           </div>
+        {:else if movesError}
+          <div {...stylex.attrs(styles.moveListStatus)}>
+            <p {...stylex.attrs(styles.moveListStatusText)}>
+              Couldn't load {formatName(attacker.name)}'s moves. Check your
+              connection and try again.
+            </p>
+            <button
+              type="button"
+              onclick={() => attacker && loadAttackerMoves(attacker)}
+              {...stylex.attrs(styles.moveListRetry)}
+            >
+              Retry
+            </button>
+          </div>
+        {:else}
+          <div {...stylex.attrs(styles.moveListStatus)}>
+            <Pokeball spinning sx={styles.pokeballSm} />
+            <p {...stylex.attrs(styles.moveListStatusText)}>
+              Loading {formatName(attacker.name)}'s moves…
+            </p>
+          </div>
         {/if}
       {/if}
     </div>
@@ -1213,8 +1398,10 @@
           <span {...stylex.attrs(styles.levelLabel)}>Level</span>
           <input
             type="number"
-            bind:value={defLevel}
-            onchange={syncUrl}
+            value={defLevelDraft}
+            oninput={(e) => handleDefLevelInput(e.currentTarget)}
+            onchange={(e) => commitDefLevel(e.currentTarget)}
+            onblur={(e) => normalizeDefLevel(e.currentTarget)}
             min={1}
             max={100}
             aria-label="Defender level"
@@ -1254,20 +1441,24 @@
           {/each}
         </select>
         {@const defNatureMods = defNature ? NATURE_STAT_MODS[defNature] : null}
-        {@const defHp = statValue(baseStat(defender, "hp"), defLevel, {
+        {@const defHp = statValue(baseStat(defender, "hp"), defLevelSafe, {
           iv: defIv,
           ev: defEvs.hp,
           hp: true,
         })}
-        {@const defDef = statValue(baseStat(defender, "defense"), defLevel, {
-          iv: defIv,
-          ev: defEvs.def,
-          nature: defNatureMods,
-          statKey: "defense",
-        })}
+        {@const defDef = statValue(
+          baseStat(defender, "defense"),
+          defLevelSafe,
+          {
+            iv: defIv,
+            ev: defEvs.def,
+            nature: defNatureMods,
+            statKey: "defense",
+          },
+        )}
         {@const defSpd = statValue(
           baseStat(defender, "special-defense"),
-          defLevel,
+          defLevelSafe,
           {
             iv: defIv,
             ev: defEvs.spd,
@@ -1303,7 +1494,7 @@
               evs={defEvs}
               oninput={setDefEv}
               onpreset={(evs) => {
-                defEvs = evs;
+                defEvs = normalizeDefEvs(evs);
                 syncUrl();
               }}
               iv={defIv}
@@ -1466,7 +1657,7 @@
           Light Screen
         </label>
       </div>
-      {#if damageResult && !damageResult.noDamage && damageResult.conditions.length > 0}
+      {#if damageResult?.kind === "damage" && damageResult.conditions.length > 0}
         <p {...stylex.attrs(styles.conditionsNote)}>
           Conditions: {damageResult.conditions.join(" · ")}
         </p>

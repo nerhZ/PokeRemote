@@ -152,6 +152,14 @@ export const styles = stylex.create({
     backgroundColor: `color-mix(in srgb, ${tokens.accent} 18%, transparent)`,
     color: tokens.accentText,
   },
+  miniBtnDisabled: {
+    cursor: "not-allowed",
+    opacity: 0.55,
+    ":hover": {
+      color: tokens.tx70,
+      borderColor: tokens.bd10,
+    },
+  },
   typeRow: {
     display: "flex",
     flexWrap: "wrap",
@@ -233,8 +241,29 @@ export const styles = stylex.create({
   },
   loadingWrap: {
     display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "0.75rem",
     justifyContent: "center",
     paddingBlock: "4rem",
+    fontSize: "0.875rem",
+    color: tokens.label,
+  },
+  retryBtn: {
+    cursor: "pointer",
+    borderRadius: motion.radiusControl,
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.bd20,
+    backgroundColor: tokens.surface2,
+    color: tokens.accentText,
+    paddingInline: "0.75rem",
+    paddingBlock: "0.4rem",
+    fontSize: "0.8125rem",
+    fontWeight: 700,
+    ":hover": {
+      backgroundColor: tokens.surface3,
+    },
   },
   stripList: {
     display: "flex",

@@ -7,6 +7,12 @@
   import { styles } from "./error.styles";
 </script>
 
+<svelte:head>
+  <title>
+    {page.status === 404 ? "Page not found" : "Something went wrong"} - PokéRemote
+  </title>
+</svelte:head>
+
 <div {...stylex.attrs(styles.root)}>
   <EmptyState
     title={page.status === 404 ? "Page not found" : "Something went wrong"}

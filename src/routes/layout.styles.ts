@@ -371,6 +371,11 @@ export const styles = stylex.create({
       borderColor: tokens.accent,
     },
   },
+  toTopTrayOpen: {
+    "@media (max-width: 63.999rem)": {
+      display: "none",
+    },
+  },
   footer: {
     marginInline: "auto",
     width: "100%",

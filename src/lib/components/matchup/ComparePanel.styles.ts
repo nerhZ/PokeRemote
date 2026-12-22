@@ -111,8 +111,8 @@ export const styles = stylex.create({
     fontSize: "0.75rem",
     fontWeight: 900,
   },
-  h2hSuper: { color: tokens.pokemonGreen },
-  h2hResist: { color: tokens.pokemonRed },
+  h2hSuper: { color: tokens.matchupStrong },
+  h2hResist: { color: tokens.matchupWeak },
   h2hNeutral: { color: tokens.tx60 },
   sideBySide: {
     display: "grid",
@@ -196,9 +196,18 @@ export const styles = stylex.create({
     display: "flex",
     justifyContent: "center",
   },
+  loadingPanel: {
+    display: "flex",
+    justifyContent: "center",
+    paddingBlock: "2rem",
+  },
   pokeball: {
     height: "1.5rem",
     width: "1.5rem",
+  },
+  pokeballLg: {
+    height: "2rem",
+    width: "2rem",
   },
   errorBox: {
     marginBottom: "1.5rem",
@@ -377,10 +386,10 @@ export const styles = stylex.create({
     fontWeight: 700,
   },
   diffPos: {
-    color: "#4ade80",
+    color: tokens.matchupStrong,
   },
   diffNeg: {
-    color: "#f87171",
+    color: tokens.matchupWeak,
   },
   diffMuted: {
     color: tokens.muted,

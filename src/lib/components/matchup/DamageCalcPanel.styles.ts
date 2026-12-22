@@ -138,6 +138,36 @@ export const styles = stylex.create({
     overflowY: "auto",
     paddingRight: "0.25rem",
   },
+  moveListStatus: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "0.5rem",
+    paddingBlock: "0.75rem",
+    textAlign: "center",
+  },
+  moveListStatusText: {
+    fontSize: "0.75rem",
+    lineHeight: "calc(1 / 0.75)",
+    color: tokens.tx50,
+  },
+  moveListRetry: {
+    cursor: "pointer",
+    borderRadius: "0.5rem",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: tokens.bd20,
+    backgroundColor: tokens.surf5,
+    paddingInline: "0.75rem",
+    paddingBlock: "0.35rem",
+    fontSize: "0.75rem",
+    fontWeight: 600,
+    color: tokens.text,
+    ":hover": {
+      borderColor: tokens.accent,
+      color: tokens.accentText,
+    },
+  },
   attackerDefenderGrid: {
     marginBottom: "1.5rem",
     display: "grid",
@@ -372,39 +402,6 @@ export const styles = stylex.create({
     justifyContent: "center",
     paddingBlock: "2rem",
   },
-  errorPanel: {
-    paddingBlock: "2rem",
-    textAlign: "center",
-  },
-  errorMessage: {
-    fontSize: "0.875rem",
-    lineHeight: "calc(1.25 / 0.875)",
-    color: tokens.muted,
-  },
-  retryButton: {
-    marginTop: "1rem",
-    cursor: "pointer",
-    borderRadius: "0.75rem",
-    borderWidth: 0,
-    backgroundColor: tokens.accent,
-    paddingInline: "1rem",
-    paddingBlock: "0.5rem",
-    fontSize: "0.75rem",
-    lineHeight: "calc(1 / 0.75)",
-    fontWeight: 600,
-    color: tokens.onAccent,
-    ":hover": {
-      backgroundColor: `color-mix(in srgb, ${tokens.accent} 80%, transparent)`,
-    },
-    ":active": {
-      scale: motion.pressScale,
-    },
-    "@media (prefers-reduced-motion: reduce)": {
-      ":active": {
-        scale: 1,
-      },
-    },
-  },
   prompt: {
     marginBottom: "1rem",
     borderRadius: "0.75rem",
@@ -424,7 +421,7 @@ export const styles = stylex.create({
     lineHeight: "calc(1.25 / 0.875)",
     color: tokens.tx40,
   },
-  noDamagePanel: {
+  resultMessagePanel: {
     textAlign: "center",
     color: tokens.tx50,
   },

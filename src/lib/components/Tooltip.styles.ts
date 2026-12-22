@@ -12,6 +12,7 @@ export const styles = stylex.create({
     pointerEvents: "auto",
     position: "fixed",
     width: "16rem",
+    maxWidth: "min(24rem, calc(100vw - 1rem))",
     borderRadius: motion.radiusControl,
     borderWidth: 1,
     borderStyle: "solid",
@@ -23,6 +24,9 @@ export const styles = stylex.create({
     backgroundColor: tokens.card,
     borderColor: tokens.border,
     color: tokens.mutedStrong,
+    maxHeight: "min(70dvh, calc(100dvh - 1rem))",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
   },
   nowrap: {
     whiteSpace: "nowrap",

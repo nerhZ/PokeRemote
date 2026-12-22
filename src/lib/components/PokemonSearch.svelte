@@ -84,9 +84,11 @@
         highlight = (highlight + 1) % suggestions.length;
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
+      open = true;
       if (suggestions.length > 0)
         highlight = (highlight - 1 + suggestions.length) % suggestions.length;
     } else if (e.key === "Enter") {
+      if (!open) return;
       if (e.isComposing || e.keyCode === 229) return;
       const s = suggestions[highlight];
       if (s) {
@@ -104,7 +106,10 @@
     type="search"
     {placeholder}
     value={displayValue}
-    oninput={(e) => (value = (e.target as HTMLInputElement).value)}
+    oninput={(e) => {
+      value = (e.target as HTMLInputElement).value;
+      if (!disabled) open = true;
+    }}
     {disabled}
     onfocus={() => (open = true)}
     onblur={() => setTimeout(() => (open = false), 150)}

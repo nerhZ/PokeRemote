@@ -35,6 +35,15 @@ export const styles = stylex.create({
     justifyContent: "space-between",
     gap: "0.75rem",
   },
+  errorState: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+  },
+  errorBack: {
+    marginTop: "-3.5rem",
+    marginBottom: "2rem",
+  },
   backLink: {
     display: "inline-flex",
     alignItems: "center",
@@ -86,6 +95,9 @@ export const styles = stylex.create({
     animationDuration: "2s",
     animationTimingFunction: "cubic-bezier(0.4, 0, 0.6, 1)",
     animationIterationCount: "infinite",
+    "@media (prefers-reduced-motion: reduce)": {
+      animationName: "none",
+    },
   },
   skeletonBanner: {
     height: "18rem",
@@ -183,6 +195,9 @@ export const styles = stylex.create({
     animationDuration: "3.2s",
     animationTimingFunction: "ease-in-out",
     animationIterationCount: "infinite",
+    "@media (prefers-reduced-motion: reduce)": {
+      animationName: "none",
+    },
   },
   artControls: {
     position: "relative",
@@ -349,6 +364,8 @@ export const styles = stylex.create({
     borderColor: tokens.accent,
     color: tokens.onAccent,
     ":hover": {
+      backgroundColor: tokens.accent,
+      borderColor: tokens.accent,
       color: tokens.onAccent,
     },
   },
@@ -356,6 +373,11 @@ export const styles = stylex.create({
     backgroundColor: `color-mix(in srgb, ${tokens.pokemonYellow} 18%, transparent)`,
     borderColor: `color-mix(in srgb, ${tokens.pokemonYellow} 45%, transparent)`,
     color: tokens.yellowText,
+    ":hover": {
+      backgroundColor: `color-mix(in srgb, ${tokens.pokemonYellow} 18%, transparent)`,
+      borderColor: `color-mix(in srgb, ${tokens.pokemonYellow} 45%, transparent)`,
+      color: tokens.yellowText,
+    },
   },
   morePanel: {
     width: "13rem",
@@ -929,7 +951,8 @@ export const styles = stylex.create({
     textTransform: "uppercase",
   },
   moveTabActive: {
-    color: tokens.text,
+    backgroundColor: `color-mix(in srgb, ${tokens.accent} 15%, transparent)`,
+    color: tokens.accentText,
     borderColor: tokens.accent,
   },
   moveTabInactive: {
@@ -1016,6 +1039,11 @@ export const styles = stylex.create({
     borderColor: tokens.accent,
     backgroundColor: `color-mix(in srgb, ${tokens.accent} 18%, transparent)`,
     color: tokens.accentText,
+    ":hover": {
+      borderColor: tokens.accent,
+      backgroundColor: `color-mix(in srgb, ${tokens.accent} 18%, transparent)`,
+      color: tokens.accentText,
+    },
   },
   stabPower: {
     color: tokens.accentText,
@@ -1043,8 +1071,8 @@ export const styles = stylex.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  moveClassPhysical: { color: "#f97316" },
-  moveClassSpecial: { color: "#38bdf8" },
+  moveClassPhysical: { color: tokens.classPhysical },
+  moveClassSpecial: { color: tokens.classSpecial },
   moveClassStatus: { color: tokens.tx40 },
   moveNameLink: {
     flexGrow: 1,
@@ -1069,6 +1097,8 @@ export const styles = stylex.create({
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
+    minWidth: "1.5rem",
+    minHeight: "1.5rem",
     padding: "0.2rem",
     borderRadius: "0.35rem",
     color: tokens.muted,

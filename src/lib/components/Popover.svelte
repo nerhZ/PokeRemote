@@ -30,7 +30,7 @@
 
   let host = $state<HTMLElement | undefined>();
   let panelEl = $state<HTMLElement | undefined>();
-  let suppressTriggerClick = false;
+  let suppressTarget: Element | null | undefined = null;
 
   $effect(() => {
     const el = panelEl;
@@ -55,19 +55,29 @@
   function onHostPointerDownCapture(e: PointerEvent) {
     if (!open) return;
     if (panelEl?.contains(e.target as Node)) return;
-    // Light-dismiss runs on pointerdown before click; remember that this click
-    // closed the popover so the trigger's click handler doesn't reopen it.
-    suppressTriggerClick = true;
+    // Light-dismiss runs on pointerdown before click. Only the element that
+    // toggles this popover needs its click suppressed so it does not reopen;
+    // sibling controls in the host (card actions, links) must still activate.
+    const trigger = (e.target as Element | null)?.closest(
+      "[data-popover-trigger]",
+    );
+    suppressTarget = trigger;
+    if (!trigger) return;
     window.addEventListener(
       "pointerup",
-      () => setTimeout(() => (suppressTriggerClick = false), 0),
+      () => setTimeout(() => (suppressTarget = null), 0),
       { once: true },
     );
   }
 
   function onHostClickCapture(e: MouseEvent) {
-    if (!suppressTriggerClick) return;
-    suppressTriggerClick = false;
+    if (!suppressTarget) return;
+    const target = e.target as Node | null;
+    const onTrigger =
+      !!target &&
+      (target === suppressTarget || suppressTarget.contains(target));
+    suppressTarget = null;
+    if (!onTrigger) return;
     e.preventDefault();
     e.stopPropagation();
   }

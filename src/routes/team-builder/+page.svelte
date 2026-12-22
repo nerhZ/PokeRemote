@@ -9,7 +9,6 @@
   } from "#lib/api.js";
   import { pageUrlSync, selectPokemonSlot } from "#lib/url-state.js";
   import {
-    TYPE_COLORS,
     ALL_TYPES,
     TYPE_CHART,
     COMMON_BATTLE_ITEMS,
@@ -22,6 +21,7 @@
     spriteUrl,
     statValue,
     typeColor,
+    typeTextColor,
     type MoveDetail,
     type PokemonDetail,
   } from "#lib/pokemon-types.js";
@@ -30,7 +30,16 @@
     formatShowdownSet,
     showdownNameToApi,
     moveNameToApi,
+    abilityNameToApi,
   } from "#lib/showdown.js";
+  import {
+    initSet,
+    padMoves,
+    encodeSets,
+    decodeSets,
+    setHasContent,
+    type TeamSet,
+  } from "#lib/team-sets.js";
   import {
     saveTeam,
     deleteSavedTeam,
@@ -40,7 +49,6 @@
     evTotal,
     evsLine,
     evsEncode,
-    evsDecode,
     setEvValue,
     type EvSpread,
     type SavedTeam,
@@ -59,7 +67,7 @@
   import { teamDock } from "#lib/team-dock.svelte.js";
   import { toast } from "#lib/toast.svelte.js";
   import { clamp, flashCopy, type CopyStatus } from "#lib/utils.js";
-  import { onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import * as stylex from "@stylexjs/stylex";
   import { shared } from "#lib/styles/shared.stylex.js";
   import { dynamic } from "../../lib/styles/dynamic.stylex";
@@ -76,20 +84,23 @@
 
   let editingIndex = $state<number | null>(null);
   let editLoading = $state(false);
+  let editError = $state("");
   let loadingTeam = $state(false);
+  let teamError = $state("");
+  let metadataWarning = $state<string[]>([]);
+  let editGen = 0;
+  let rosterEpoch = 0;
+  let pendingAdds = 0;
+  let addSeq = 0;
+  let latestAddId = 0;
+  let addErrorId = 0;
+  let destroyed = false;
 
   let moveOptions = $state<MoveDetail[]>([]);
   let abilityOptions = $state<AbilitySummary[]>([]);
   let metaCache = $state<
     Record<string, { moves: MoveDetail[]; abilities: AbilitySummary[] }>
   >({});
-  type TeamSet = {
-    moves: string[];
-    ability: string;
-    nature: string;
-    evs: EvSpread;
-    item: string;
-  };
   let sets = $state<TeamSet[]>([]);
   let evWarning = $state("");
   let showImport = $state(false);
@@ -106,6 +117,7 @@
   } | null>(null);
   let importTextarea = $state<HTMLTextAreaElement | null>(null);
   let searchPanelEl = $state<HTMLElement | null>(null);
+  const busy = $derived(loadingTeam || loading || importLoading);
 
   function focusTeamSearch() {
     const input = searchPanelEl?.querySelector<HTMLInputElement>("input");
@@ -124,27 +136,291 @@
 
   const sync = pageUrlSync("/team-builder");
 
-  onMount(async () => {
-    saved = getSavedTeams();
-    allNames = (await getAutocompleteList()).results;
-    // The Team Tray is the shared working roster: arriving here without an
-    // explicit shared team should open whatever is currently in the tray.
-    const urlHasTeam = !!page.url.searchParams.get("p");
-    if (!urlHasTeam && teamDock.members.length > 0 && team.length === 0) {
-      await loadTeamNames(teamDock.members.slice(0, 6).map((m) => m.name));
-    }
-    if (!urlHasTeam) dockSyncEnabled = true;
-  });
+  type RosterSnapshot = {
+    team: PokemonDetail[];
+    sets: TeamSet[];
+    teamName: string;
+    dockSyncEnabled: boolean;
+  };
 
-  function initSet(): TeamSet {
+  function snapshotRoster(): RosterSnapshot {
     return {
-      moves: ["", "", "", ""],
-      ability: "",
-      nature: "",
-      evs: zeroEvs(),
-      item: "",
+      team: [...team],
+      sets: sets.map((s) => ({ ...s, moves: [...s.moves], evs: { ...s.evs } })),
+      teamName,
+      dockSyncEnabled,
     };
   }
+
+  function restoreRosterSnapshot(snapshot: RosterSnapshot) {
+    team = snapshot.team;
+    sets = snapshot.sets;
+    teamName = snapshot.teamName;
+    dockSyncEnabled = snapshot.dockSyncEnabled;
+  }
+
+  function onBuilderAlive(): boolean {
+    return !destroyed && page.url.pathname === resolve("/team-builder");
+  }
+
+  function isActive(epoch = rosterEpoch): boolean {
+    return onBuilderAlive() && epoch === rosterEpoch;
+  }
+
+  function invalidateRosterEpoch() {
+    rosterEpoch++;
+    pendingAdds = 0;
+    loading = false;
+  }
+
+  /** Prepare a roster load: snapshot the board, pause tray sync, clear errors. */
+  function beginRosterLoad(): RosterSnapshot {
+    const previous = snapshotRoster();
+    loadingTeam = true;
+    dockSyncEnabled = false;
+    invalidateRosterEpoch();
+    closeEditor();
+    slotError = "";
+    teamError = "";
+    metadataWarning = [];
+    return previous;
+  }
+
+  /** Clear in-flight load/import flags and abort any pending async roster work. */
+  function cancelRosterWork() {
+    invalidateRosterEpoch();
+    loadingTeam = false;
+    importLoading = false;
+    loading = false;
+    pendingAdds = 0;
+    closeEditor();
+  }
+
+  /** Saved Team Builder sets aligned to the given species names. */
+  function savedBuilderSetsFor(names: string[]): TeamSet[] | null {
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(`pageState:${page.url.pathname}`);
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    let params: URLSearchParams;
+    try {
+      params = new URLSearchParams(raw);
+    } catch {
+      return null;
+    }
+    const savedP = (params.get("p") ?? "").split(",").filter(Boolean);
+    const rawSets = params.get("s");
+    if (savedP.length === 0 || !rawSets) return null;
+    let savedSets: TeamSet[];
+    try {
+      savedSets = decodeSets(rawSets);
+    } catch {
+      return null;
+    }
+    const aligned = names.map((name) => {
+      const idx = savedP.indexOf(name);
+      return idx >= 0 && savedSets[idx] ? savedSets[idx] : initSet();
+    });
+    return aligned.some(setHasContent) ? aligned : null;
+  }
+
+  function metadataIsComplete(
+    name: string,
+    meta: { moves: MoveDetail[]; abilities: AbilitySummary[] },
+  ): boolean {
+    if (meta.moves.length === 0 && meta.abilities.length === 0) return false;
+    const idx = team.findIndex((p) => p.name === name);
+    const member = idx >= 0 ? team[idx] : undefined;
+    const set = idx >= 0 ? sets[idx] : undefined;
+    const expectedMoves = member?.moves_count ?? 0;
+    const needsMoves = expectedMoves > 0 || !!set?.moves.some(Boolean);
+    if (needsMoves && meta.moves.length === 0) return false;
+    if (expectedMoves > 0 && meta.moves.length < expectedMoves) return false;
+    const needsAbilities =
+      (member?.abilities.length ?? 0) > 0 || !!set?.ability;
+    if (needsAbilities && meta.abilities.length === 0) return false;
+    if (
+      set &&
+      set.moves.some(
+        (selected) => selected && !meta.moves.some((o) => o.name === selected),
+      )
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function pruneMetadataWarning() {
+    if (metadataWarning.length === 0) return;
+    metadataWarning = metadataWarning.filter((name) => {
+      if (!team.some((p) => p.name === name)) return false;
+      const meta = metaCache[name];
+      return !meta || !metadataIsComplete(name, meta);
+    });
+  }
+
+  async function fetchMemberMetadata(name: string) {
+    try {
+      const meta = await getPokemonMetadata(name);
+      const result = { moves: meta.moves, abilities: meta.abilities };
+      if (!metadataIsComplete(name, result)) return null;
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
+  async function prefetchSetMetadata(
+    names: string[],
+    setList: TeamSet[],
+    epoch: number,
+  ): Promise<string[]> {
+    const needed = Array.from(
+      new Set(
+        names.filter((name, i) => {
+          const set = setList[i];
+          return (
+            !metaCache[name] &&
+            !!set &&
+            (set.moves.some(Boolean) || !!set.ability)
+          );
+        }),
+      ),
+    );
+    const failed: string[] = [];
+    await Promise.all(
+      needed.map(async (name) => {
+        const meta = await fetchMemberMetadata(name);
+        if (!isActive(epoch)) return;
+        if (meta) metaCache[name] = meta;
+        else failed.push(name);
+      }),
+    );
+    return isActive(epoch) ? failed : [];
+  }
+
+  async function fetchTeamDetails(
+    names: string[],
+    epoch: number,
+  ): Promise<{ loaded: PokemonDetail[]; failed: string[] } | null> {
+    const requested = names.slice(0, 6);
+    const results = await Promise.all(
+      requested.map(async (name) => {
+        try {
+          return { name, detail: await getPokemonDetail(name) };
+        } catch {
+          return { name, detail: null };
+        }
+      }),
+    );
+    if (!isActive(epoch)) return null;
+    const seen = new Set<number>();
+    const loaded: PokemonDetail[] = [];
+    const failed: string[] = [];
+    for (const result of results) {
+      if (!result.detail) {
+        failed.push(result.name);
+        continue;
+      }
+      if (seen.has(result.detail.id)) continue;
+      seen.add(result.detail.id);
+      loaded.push(result.detail);
+    }
+    return { loaded, failed };
+  }
+
+  function metadataErrorMessage(failedMeta: string[]): string {
+    return `Couldn't load move and ability data for ${failedMeta.map(formatName).join(", ")}. Coverage and move details may be incomplete; open a slot or reload to retry.`;
+  }
+
+  let combinedTeamError = $derived.by(() => {
+    const parts: string[] = [];
+    if (teamError) parts.push(teamError);
+    if (metadataWarning.length > 0) {
+      parts.push(metadataErrorMessage(metadataWarning));
+    }
+    return parts.join(" ");
+  });
+
+  async function preloadTrayTeam(
+    initialTray: { id: number; name: string; types: string[] }[],
+  ): Promise<boolean> {
+    const names = initialTray.map((m) => m.name);
+    const previous = beginRosterLoad();
+    const epoch = rosterEpoch;
+    team = [];
+    sets = [];
+    teamName = "My Team";
+    let applied = false;
+    try {
+      const fetched = await fetchTeamDetails(names, epoch);
+      if (!fetched) return false;
+      const { loaded, failed } = fetched;
+      if (loaded.length === 0) {
+        restoreRosterSnapshot(previous);
+        teamError =
+          failed.length > 0
+            ? `Couldn't load ${failed.map(formatName).join(", ")}. Check your connection and try again.`
+            : "Couldn't load the team. Check your connection and try again.";
+        return false;
+      }
+      team = loaded;
+      applied = true;
+      sets = team.map(() => initSet());
+      const recovered = savedBuilderSetsFor(team.map((p) => p.name));
+      if (recovered) sets = recovered;
+      const failedMeta = recovered
+        ? await prefetchSetMetadata(
+            team.map((p) => p.name),
+            sets,
+            epoch,
+          )
+        : [];
+      if (!isActive(epoch)) return false;
+      if (failed.length > 0) {
+        teamError = `Couldn't load ${failed.map(formatName).join(", ")}. The rest of the team is ready.`;
+      }
+      if (failedMeta.length > 0) {
+        metadataWarning = failedMeta;
+      }
+    } finally {
+      if (isActive(epoch)) {
+        if (applied) dockSyncEnabled = true;
+        loadingTeam = false;
+      }
+    }
+    if (isActive(epoch) && applied) syncUrl();
+    return applied;
+  }
+
+  onMount(async () => {
+    saved = getSavedTeams();
+    // Snapshot the tray before any await. On a bare visit the tray is the
+    // working roster; dock sync stays off until the initial decision finishes.
+    const initialTray = teamDock.members.slice(0, 6).map((m) => ({
+      id: m.id,
+      name: m.name,
+      types: [...m.types],
+    }));
+    const urlHasTeam = !!page.url.searchParams.get("p");
+    if (!urlHasTeam && initialTray.length > 0) {
+      await preloadTrayTeam(initialTray);
+    }
+    if (!isActive()) return;
+    const results = (await getAutocompleteList()).results;
+    if (!isActive()) return;
+    allNames = results;
+  });
+
+  onDestroy(() => {
+    destroyed = true;
+    rosterEpoch++;
+    pendingAdds = 0;
+    editGen++;
+  });
 
   function abilityTooltip(pokemonName: string, abilityName: string) {
     const a = metaCache[pokemonName]?.abilities.find(
@@ -153,8 +429,20 @@
     return a?.description ?? "";
   }
 
+  /** Close the slot editor and invalidate any in-flight metadata request. */
+  function closeEditor() {
+    editingIndex = null;
+    editGen++;
+    editLoading = false;
+    moveOptions = [];
+    abilityOptions = [];
+    editError = "";
+  }
+
   function clearState() {
-    if (team.length === 0) return;
+    if (team.length === 0 || loadingTeam || importLoading || !onBuilderAlive())
+      return;
+    invalidateRosterEpoch();
     clearSnapshot = {
       team: [...team],
       sets: sets.map((s) => ({ ...s, moves: [...s.moves], evs: { ...s.evs } })),
@@ -164,11 +452,14 @@
     team = [];
     sets = [];
     search = "";
-    editingIndex = null;
+    closeEditor();
     teamName = "My Team";
     evWarning = "";
     slotError = "";
+    teamError = "";
+    metadataWarning = [];
     teamDock.clear();
+    dockSyncEnabled = true;
     toast.show("Team cleared.", {
       actionLabel: "Undo",
       onAction: restoreClearedTeam,
@@ -176,47 +467,65 @@
   }
 
   function restoreClearedTeam() {
+    if (!onBuilderAlive()) return;
     const previous = clearSnapshot;
     if (!previous) return;
     clearSnapshot = null;
+    cancelRosterWork();
     team = previous.team;
     sets = previous.sets;
     teamName = previous.teamName;
+    slotError = "";
+    teamError = "";
+    metadataWarning = [];
     dockSyncEnabled = true;
     syncUrl();
   }
 
-  async function loadTeamNames(names: string[]) {
-    if (loadingTeam) return;
-    loadingTeam = true;
-    editingIndex = null;
-    slotError = "";
+  async function loadTeamNames(
+    names: string[],
+    syncAfter = true,
+  ): Promise<boolean> {
+    if (loadingTeam || loading || importLoading || !onBuilderAlive()) {
+      return false;
+    }
+    const previous = beginRosterLoad();
+    const epoch = rosterEpoch;
     team = [];
     sets = [];
     teamName = "My Team";
+    let fullSuccess = false;
+    let applied = false;
     try {
-      // Fetch the starter roster in parallel — metadata is loaded on demand
+      // Fetch the starter roster in parallel. Metadata is loaded on demand
       // when a slot is opened for editing.
-      const details = await Promise.all(
-        names.slice(0, 6).map(async (name) => {
-          try {
-            return await getPokemonDetail(name);
-          } catch {
-            return null;
-          }
-        }),
-      );
-      const seen = new Set<number>();
-      team = details.filter((d): d is PokemonDetail => {
-        if (!d || seen.has(d.id)) return false;
-        seen.add(d.id);
-        return true;
-      });
-      sets = team.map(() => initSet());
+      const fetched = await fetchTeamDetails(names, epoch);
+      if (!fetched) return false;
+      const { loaded, failed } = fetched;
+      if (loaded.length === 0) {
+        restoreRosterSnapshot(previous);
+        teamError =
+          failed.length > 0
+            ? `Couldn't load ${failed.map(formatName).join(", ")}. Check your connection and try again.`
+            : "Couldn't load the team. Check your connection and try again.";
+      } else {
+        team = loaded;
+        applied = true;
+        sets = team.map(() => initSet());
+        if (failed.length > 0) {
+          teamError = `Couldn't load ${failed.map(formatName).join(", ")}. The rest of the team is ready.`;
+        } else {
+          fullSuccess = true;
+        }
+      }
     } finally {
-      loadingTeam = false;
+      if (isActive(epoch)) {
+        if (applied) dockSyncEnabled = true;
+        loadingTeam = false;
+      }
     }
-    syncUrl();
+    if (syncAfter && applied && isActive(epoch)) syncUrl();
+    return fullSuccess;
   }
 
   function startSampleTeam() {
@@ -237,22 +546,25 @@
   }
 
   async function toggleImport() {
+    if (busy) return;
     showImport = !showImport;
     importError = "";
     if (showImport) {
       await tick();
+      if (!onBuilderAlive()) return;
       importTextarea?.scrollIntoView({ block: "nearest" });
       importTextarea?.focus({ preventScroll: true });
     }
   }
 
   function setEv(stat: keyof EvSpread, val: number) {
-    if (editingIndex == null) return;
+    if (busy || editingIndex == null) return;
     const i = editingIndex;
     const s = sets[i] ?? initSet();
     const clamped = clamp(val, 0, 252);
     const evs = setEvValue(s.evs, stat, val);
     evWarning = evs[stat] !== clamped ? "Total EVs cannot exceed 510" : "";
+    dockSyncEnabled = true;
     updateSetAt(i, { evs });
   }
 
@@ -263,9 +575,14 @@
 
   /** Fetch a species into the team (deduped by id), pad its set, and preload
       its move/ability metadata. False when the detail fetch failed. */
-  async function addTeamMember(name: string): Promise<boolean> {
+  async function addTeamMember(
+    name: string,
+    epoch = rosterEpoch,
+  ): Promise<boolean> {
+    if (!isActive(epoch)) return false;
     try {
       const d = await getPokemonDetail(name);
+      if (!isActive(epoch)) return false;
       if (!team.some((t) => t.id === d.id)) {
         team = [...team, d];
         while (sets.length < team.length) sets = [...sets, initSet()];
@@ -273,45 +590,83 @@
     } catch {
       return false;
     }
-    if (!metaCache[name]) {
-      try {
-        const meta = await getPokemonMetadata(name);
-        metaCache[name] = { moves: meta.moves, abilities: meta.abilities };
-      } catch {}
+    if (!metaCache[name] && isActive(epoch)) {
+      const meta = await fetchMemberMetadata(name);
+      if (!isActive(epoch)) return false;
+      if (meta) metaCache[name] = meta;
     }
-    return true;
+    return isActive(epoch);
   }
 
-  async function editPokemon(i: number) {
-    evWarning = "";
-    if (editingIndex === i) {
-      editingIndex = null;
-      return;
-    }
-    editingIndex = i;
+  async function loadEditMeta(i: number) {
     const p = team[i];
-    while (sets.length <= i) sets = [...sets, initSet()];
-    if (metaCache[p.name]) {
-      moveOptions = metaCache[p.name].moves;
-      abilityOptions = metaCache[p.name].abilities;
+    if (!p) return;
+    const name = p.name;
+    const id = p.id;
+    const gen = ++editGen;
+    editError = "";
+    editLoading = false;
+    const cached = metaCache[name];
+    if (cached && metadataIsComplete(name, cached)) {
+      if (metadataWarning.includes(name)) {
+        metadataWarning = metadataWarning.filter((n) => n !== name);
+      }
+      moveOptions = cached.moves;
+      abilityOptions = cached.abilities;
       return;
     }
+    moveOptions = [];
+    abilityOptions = [];
     editLoading = true;
+    const isActiveEdit = () =>
+      gen === editGen &&
+      editingIndex !== null &&
+      team[editingIndex]?.id === id &&
+      onBuilderAlive();
     try {
-      const meta = await getPokemonMetadata(p.name);
-      metaCache[p.name] = { moves: meta.moves, abilities: meta.abilities };
+      const meta = await fetchMemberMetadata(name);
+      if (!onBuilderAlive()) return;
+      if (!meta) {
+        if (isActiveEdit()) {
+          editError = `Couldn't load moves and abilities for ${formatName(name)}. Check your connection and try again.`;
+        }
+        return;
+      }
+      metaCache[name] = meta;
+      if (metadataWarning.includes(name)) {
+        metadataWarning = metadataWarning.filter((n) => n !== name);
+      }
+      if (!isActiveEdit()) return;
       moveOptions = meta.moves;
       abilityOptions = meta.abilities;
-    } catch {
     } finally {
-      editLoading = false;
+      if (isActiveEdit()) editLoading = false;
     }
+  }
+
+  function editPokemon(i: number) {
+    if (busy || !onBuilderAlive()) return;
+    evWarning = "";
+    if (editingIndex === i) {
+      closeEditor();
+      return;
+    }
+    if (!team[i]) return;
+    editingIndex = i;
+    while (sets.length <= i) sets = [...sets, initSet()];
+    void loadEditMeta(i);
+  }
+
+  function retryEdit() {
+    if (busy || editingIndex == null) return;
+    void loadEditMeta(editingIndex);
   }
 
   function pickMove(slot: number, name: string) {
-    if (editingIndex == null) return;
+    if (busy || editingIndex == null) return;
     const s = sets[editingIndex];
     if (!s) return;
+    dockSyncEnabled = true;
 
     updateSetAt(editingIndex, {
       moves: s.moves.map((m, j) => (j === slot ? name : m)),
@@ -319,21 +674,25 @@
   }
 
   function pickAbility(name: string) {
-    if (editingIndex == null) return;
+    if (busy || editingIndex == null) return;
+    dockSyncEnabled = true;
     updateSetAt(editingIndex, { ability: name });
   }
 
   function pickNature(name: string) {
-    if (editingIndex == null) return;
+    if (busy || editingIndex == null) return;
+    dockSyncEnabled = true;
     updateSetAt(editingIndex, { nature: name });
   }
 
   function pickItem(name: string) {
-    if (editingIndex == null) return;
+    if (busy || editingIndex == null) return;
+    dockSyncEnabled = true;
     updateSetAt(editingIndex, { item: name });
   }
 
   function moveSlot(from: number, delta: -1 | 1) {
+    if (busy || !onBuilderAlive()) return;
     const to = from + delta;
     if (to < 0 || to >= team.length) return;
     const nextTeam = [...team];
@@ -345,33 +704,77 @@
     sets = nextSets;
     if (editingIndex === from) editingIndex = to;
     else if (editingIndex === to) editingIndex = from;
+    teamError = "";
+    dockSyncEnabled = true;
     syncUrl();
   }
 
   async function loadSavedTeam(t: SavedTeam) {
-    loadingTeam = true;
-    editingIndex = null;
+    if (loadingTeam || loading || importLoading || !onBuilderAlive()) return;
+    const previous = beginRosterLoad();
+    const epoch = rosterEpoch;
     team = [];
     sets = [];
     teamName = t.name;
+    const failed: string[] = [];
+    const loadedSets: TeamSet[] = [];
+    let applied = false;
     try {
-      for (const n of t.names.slice(0, 6)) {
-        await addTeamMember(n);
+      const names = t.names.slice(0, 6);
+      for (let idx = 0; idx < names.length; idx++) {
+        if (!isActive(epoch)) return;
+        const name = names[idx];
+        const before = team.length;
+        const ok = await addTeamMember(name, epoch);
+        if (!isActive(epoch)) return;
+        if (!ok) {
+          failed.push(name);
+          continue;
+        }
+        if (team.length === before) continue;
+        loadedSets.push({
+          moves: padMoves(t.moves[idx] ?? []),
+          ability: t.ability[idx] ?? "",
+          nature: t.nature[idx] ?? "",
+          evs: t.evs[idx] ? { ...zeroEvs(), ...t.evs[idx] } : zeroEvs(),
+          item: t.item[idx] ?? "",
+        });
       }
-      sets = team.map((_, idx) => ({
-        moves: padMoves(t.moves[idx] ?? []),
-        ability: t.ability[idx] ?? "",
-        nature: t.nature[idx] ?? "",
-        evs: t.evs[idx] ? { ...zeroEvs(), ...t.evs[idx] } : zeroEvs(),
-        item: t.item?.[idx] ?? "",
-      }));
-      syncUrl();
+      if (!isActive(epoch)) return;
+      if (team.length === 0) {
+        restoreRosterSnapshot(previous);
+        teamError =
+          failed.length > 0
+            ? `Couldn't load ${failed.map(formatName).join(", ")} from saved team “${t.name}”. Check your connection and try again.`
+            : `Saved team “${t.name}” has no Pokémon left to load.`;
+      } else {
+        applied = true;
+        while (loadedSets.length < team.length) loadedSets.push(initSet());
+        sets = loadedSets.slice(0, team.length);
+        const failedMeta = await prefetchSetMetadata(
+          team.map((p) => p.name),
+          sets,
+          epoch,
+        );
+        if (!isActive(epoch)) return;
+        if (failed.length > 0) {
+          teamError = `Couldn't load ${failed.map(formatName).join(", ")} from saved team “${t.name}”. The rest of the team is ready.`;
+        }
+        if (failedMeta.length > 0) {
+          metadataWarning = failedMeta;
+        }
+      }
     } finally {
-      loadingTeam = false;
+      if (isActive(epoch)) {
+        if (applied) dockSyncEnabled = true;
+        loadingTeam = false;
+      }
     }
+    if (applied && isActive(epoch)) syncUrl();
   }
 
   function removeSavedTeam(name: string) {
+    if (busy || !onBuilderAlive()) return;
     const previous = saved.map((t) => ({ ...t }));
     saved = deleteSavedTeam(name);
     toast.show(`Deleted saved team “${name}”.`, {
@@ -397,57 +800,115 @@
   }
 
   function saveSet() {
-    editingIndex = null;
+    if (busy || !onBuilderAlive()) return;
+    closeEditor();
+    evWarning = "";
+    slotError = "";
+    teamError = "";
+    dockSyncEnabled = true;
     syncUrl();
   }
 
   async function loadTeamFromUrl() {
+    if (!onBuilderAlive() || loadingTeam || loading || importLoading) return;
     const p = page.url.searchParams.get("p");
-    if (!p) {
-      dockSyncEnabled = true;
-      return;
-    }
+    if (!p) return;
     const names = p.split(",").filter(Boolean).slice(0, 6);
-    const currentNames = new Set(team.map((t) => t.name));
     const rawSets = page.url.searchParams.get("s");
-    if (names.every((n) => currentNames.has(n))) {
-      // Same members. Only URL-carried set data that differs from the board
-      // still needs applying (a shared link whose movesets differ); when the
-      // encoded sets match - e.g. after our own syncUrl() - there's nothing
-      // to load.
-      if (!rawSets || rawSets === encodeSets()) {
-        dockSyncEnabled = true;
-        return;
-      }
+    const sameRoster =
+      team.length === names.length &&
+      names.every((name, idx) => team[idx]?.name === name);
+    if (sameRoster) {
+      // Same members in the same order. Only URL-carried set data that differs
+      // from the board still needs applying (a shared link whose movesets
+      // differ); when the encoded sets match - e.g. after our own syncUrl() -
+      // there's nothing to load.
+      if (!rawSets || rawSets === encodeSets(sets, team.length)) return;
     }
     const decoded = rawSets ? decodeSets(rawSets) : [];
-    loadingTeam = true;
+    const previous = beginRosterLoad();
+    const epoch = rosterEpoch;
+    const failed: string[] = [];
+    let applied = false;
     try {
-      for (const n of names) {
-        if (team.some((t) => t.name === n)) continue;
-        await addTeamMember(n);
+      if (!sameRoster) {
+        // The URL roster is the source of truth when it differs from the
+        // board (shared links or a changed tray).
+        team = [];
+        sets = [];
       }
-      while (sets.length < decoded.length)
-        sets = [
-          ...sets,
-          ...decoded.slice(sets.length).map((d) => ({ ...initSet(), ...d })),
-        ];
-      for (let i = 0; i < Math.min(sets.length, decoded.length); i++) {
-        if (decoded[i])
-          sets = sets.map((s, idx) =>
-            idx === i ? { ...s, ...decoded[i] } : s,
-          );
+      for (const n of names) {
+        if (!isActive(epoch)) return;
+        if (team.some((t) => t.name === n)) continue;
+        const ok = await addTeamMember(n, epoch);
+        if (!isActive(epoch)) return;
+        if (!ok) failed.push(n);
+      }
+      if (!isActive(epoch)) return;
+      if (team.length === 0) {
+        restoreRosterSnapshot(previous);
+        teamError =
+          failed.length > 0
+            ? `Couldn't load ${failed.map(formatName).join(", ")}. Check your connection and try again.`
+            : "Couldn't load this shared team. Check your connection and try again.";
+      } else {
+        applied = true;
+        while (sets.length < team.length) sets = [...sets, initSet()];
+        if (decoded.length > 0) {
+          const decodedByName = new Map<string, TeamSet>();
+          names.forEach((name, idx) => {
+            const set = decoded[idx];
+            if (set) decodedByName.set(name, set);
+          });
+          sets = team.map((p, idx) => {
+            const decodedSet = decodedByName.get(p.name);
+            const current = sets[idx] ?? initSet();
+            return decodedSet
+              ? {
+                  ...current,
+                  ...decodedSet,
+                  moves: [...decodedSet.moves],
+                  evs: { ...decodedSet.evs },
+                }
+              : current;
+          });
+        } else {
+          while (sets.length < team.length) sets = [...sets, initSet()];
+          if (sets.length > team.length) sets = sets.slice(0, team.length);
+        }
+        const failedMeta = await prefetchSetMetadata(
+          team.map((p) => p.name),
+          sets,
+          epoch,
+        );
+        if (!isActive(epoch)) return;
+        if (failed.length > 0) {
+          teamError = `Couldn't load ${failed.map(formatName).join(", ")} from this shared team. The rest of the team is ready.`;
+        }
+        if (failedMeta.length > 0) {
+          metadataWarning = failedMeta;
+        }
       }
     } finally {
-      loadingTeam = false;
-      dockSyncEnabled = true;
+      if (isActive(epoch)) {
+        if (applied) dockSyncEnabled = true;
+        loadingTeam = false;
+      }
+    }
+    if (
+      applied &&
+      isActive(epoch) &&
+      (failed.length > 0 || metadataWarning.length > 0)
+    ) {
+      syncUrl();
     }
   }
 
   let lastTeamUrl = "";
   $effect(() => {
     const url = page.url.href;
-    if (loadingTeam) return;
+    if (!onBuilderAlive()) return;
+    if (loadingTeam || loading || importLoading) return;
     if (url === lastTeamUrl) return;
     lastTeamUrl = url;
     loadTeamFromUrl();
@@ -460,59 +921,10 @@
       name: p.name,
       types: [...p.types],
     }));
+    if (!onBuilderAlive()) return;
     if (!dockSyncEnabled || loadingTeam) return;
     teamDock.replace(snapshot);
   });
-
-  function encodeSets() {
-    return sets
-      .slice(0, team.length)
-      .map((s) => {
-        const parts = [
-          s.moves.join("|"),
-          s.ability || "_",
-          s.nature || "_",
-          evsEncode(s.evs),
-        ];
-        if (s.item) parts.push(s.item);
-        return parts.join("~");
-      })
-      .join(",");
-  }
-
-  function padMoves(moves: string[]) {
-    const p = moves.slice(0, 4);
-    while (p.length < 4) p.push("");
-    return p;
-  }
-
-  function decodeSets(raw: string) {
-    const parts = raw.split(",");
-    const decoded: TeamSet[] = [];
-    for (const part of parts) {
-      const [movesRaw, ability, nature, evsRaw, item] = part.split("~");
-      decoded.push({
-        moves: padMoves((movesRaw || "").split("|").slice(0, 4)),
-        ability: ability === "_" ? "" : ability,
-        nature: nature === "_" ? "" : nature,
-        evs: evsDecode(evsRaw || "0"),
-        item: !item || item === "_" ? "" : item,
-      });
-    }
-    return decoded;
-  }
-
-  /** Does a single set carry any user-chosen content? */
-  function setHasContent(s: TeamSet | undefined): boolean {
-    return (
-      !!s &&
-      (s.moves.some((m) => m) ||
-        !!s.ability ||
-        !!s.nature ||
-        !!s.item ||
-        evTotal(s.evs) > 0)
-    );
-  }
 
   function hasSets() {
     return sets.some(setHasContent);
@@ -522,40 +934,100 @@
   function buildParams(): URLSearchParams {
     const params = new URLSearchParams();
     if (team.length) params.set("p", team.map((t) => t.name).join(","));
-    if (hasSets()) params.set("s", encodeSets());
+    if (hasSets()) params.set("s", encodeSets(sets, team.length));
     return params;
   }
 
   function syncUrl() {
+    if (!onBuilderAlive()) return;
     sync.push(buildParams());
   }
 
   async function addToTeam(name: string) {
-    if (team.length >= 6) return;
+    if (
+      destroyed ||
+      !onBuilderAlive() ||
+      team.length >= 6 ||
+      loadingTeam ||
+      importLoading
+    )
+      return;
     search = "";
     slotError = "";
-    await selectPokemonSlot(name, {
-      setLoading: (v) => (loading = v),
-      apply: (detail) => {
-        if (!team.some((t) => t.id === detail.id)) {
-          team = [...team, detail];
-          sets = [...sets, initSet()];
-          syncUrl();
-        }
-      },
-      onError: (msg) => (slotError = msg),
-    });
+    teamError = "";
+    const epoch = rosterEpoch;
+    const requestId = ++addSeq;
+    latestAddId = requestId;
+    addErrorId = 0;
+    pendingAdds++;
+    loading = true;
+    try {
+      await selectPokemonSlot(name, {
+        isCurrent: () => isActive(epoch),
+        setLoading: () => {},
+        apply: (detail) => {
+          if (!isActive(epoch)) return;
+          if (team.length >= 6) {
+            if (!team.some((t) => t.id === detail.id)) {
+              const message = "Team is full (6/6). Remove someone first.";
+              slotError = message;
+              toast.show(message);
+            }
+            return;
+          }
+          if (!team.some((t) => t.id === detail.id)) {
+            dockSyncEnabled = true;
+            team = [...team, detail];
+            sets = [...sets, initSet()];
+            teamError = "";
+            if (requestId >= addErrorId) {
+              slotError = "";
+              addErrorId = 0;
+            }
+            syncUrl();
+          }
+        },
+        onError: (msg) => {
+          if (!isActive(epoch) || requestId !== latestAddId) return;
+          addErrorId = requestId;
+          slotError = msg;
+        },
+      });
+    } finally {
+      if (isActive(epoch)) {
+        pendingAdds = Math.max(0, pendingAdds - 1);
+        if (pendingAdds === 0) loading = false;
+      }
+    }
   }
 
   function removeFromTeam(id: number) {
+    if (busy || !onBuilderAlive()) return;
     const idx = team.findIndex((p) => p.id === id);
+    if (idx < 0) return;
     team = team.filter((p) => p.id !== id);
     sets = sets.filter((_, i) => i !== idx);
-    if (editingIndex === idx) editingIndex = null;
+    if (editingIndex !== null) {
+      if (editingIndex === idx) {
+        closeEditor();
+      } else if (editingIndex > idx) {
+        editingIndex -= 1;
+      }
+      if (editingIndex !== null && editingIndex >= team.length) {
+        closeEditor();
+      }
+    }
+    slotError = "";
+    teamError = "";
+    evWarning = "";
+    pruneMetadataWarning();
+    dockSyncEnabled = true;
     syncUrl();
   }
 
   function exportTeam() {
+    if (team.length === 0 || busy || !onBuilderAlive()) return;
+    dockSyncEnabled = true;
     saved = saveTeam(
       teamName || "My Team",
       team,
@@ -578,6 +1050,7 @@
 
   /** Pokémon Showdown team text built from the current team + sets. */
   function exportShowdown() {
+    if (team.length === 0 || busy || !onBuilderAlive()) return;
     const text = team
       .map((p, i) => {
         const s = sets[i];
@@ -620,6 +1093,9 @@
 
   /** Parse a Showdown paste, resolve species against the API names, load the team. */
   async function importShowdown() {
+    if (busy || !onBuilderAlive()) return;
+    slotError = "";
+    teamError = "";
     const parsed = parseShowdownTeam(importText);
     if (parsed.length === 0) {
       importError = "No Pokémon sets found in the pasted text.";
@@ -627,41 +1103,83 @@
     }
     importError = "";
     importLoading = true;
+    invalidateRosterEpoch();
+    const epoch = rosterEpoch;
+    closeEditor();
     try {
       const resolved: { set: (typeof parsed)[number]; name: string | null }[] =
         [];
       for (const set of parsed) {
         const slug = showdownNameToApi(set.species);
-        resolved.push({ set, name: await resolveImportSpecies(slug) });
+        const name = await resolveImportSpecies(slug);
+        if (!isActive(epoch)) return;
+        resolved.push({ set, name });
       }
       const missing = resolved.filter((r) => !r.name).map((r) => r.set.species);
       if (missing.length > 0) {
         importError = `Couldn't recognize: ${missing.join(", ")}.`;
         return;
       }
-      for (const { name } of resolved) {
-        const n = name!;
-        if (team.length >= 6) break;
-        if (team.some((t) => t.name === n)) continue;
-        if (!(await addTeamMember(n))) continue;
-      }
       const bySpecies = new Map(resolved.map((r) => [r.name!, r.set]));
+      const failedMembers = new Set<string>();
+      const capSkipped = new Set<string>();
+      const failedMeta = new Set<string>();
+      let changed = false;
+      for (const { name } of resolved) {
+        if (!isActive(epoch)) return;
+        const n = name!;
+        // Existing members also go through addTeamMember (deduped) so their
+        // metadata is fetched before the moves/ability mapping below.
+        if (team.some((t) => t.name === n)) {
+          await addTeamMember(n, epoch);
+          if (!isActive(epoch)) return;
+          continue;
+        }
+        if (team.length >= 6) {
+          capSkipped.add(n);
+          continue;
+        }
+        const before = team.length;
+        const ok = await addTeamMember(n, epoch);
+        if (!isActive(epoch)) return;
+        if (!ok || team.length === before) {
+          if (!ok) failedMembers.add(n);
+          continue;
+        }
+        changed = true;
+      }
+      for (const name of bySpecies.keys()) {
+        if (!isActive(epoch)) return;
+        if (!team.some((t) => t.name === name) || metaCache[name]) continue;
+        const meta = await fetchMemberMetadata(name);
+        if (!isActive(epoch)) return;
+        if (meta) metaCache[name] = meta;
+      }
       sets = sets.map((s, i) => {
         const name = team[i]?.name;
-        const parsedSet = bySpecies.get(name);
-        if (!parsedSet) return s;
+        const parsedSet = bySpecies.get(name ?? "");
+        if (!parsedSet || !name) return s;
         const meta = metaCache[name];
+        if (!meta) {
+          failedMeta.add(name);
+          return s;
+        }
         const moves = parsedSet.moves
           .map(moveNameToApi)
-          .filter((m) => meta?.moves.some((o) => o.name === m))
+          .filter((m) => meta.moves.some((o) => o.name === m))
           .slice(0, 4);
+        const ability = parsedSet.ability
+          ? abilityNameToApi(parsedSet.ability)
+          : "";
+        changed = true;
         return {
           ...s,
           item: parsedSet.item || s.item,
           moves: padMoves(moves),
-          ability: meta?.abilities.some((a) => a.name === parsedSet.ability)
-            ? parsedSet.ability
-            : "",
+          ability:
+            ability && meta.abilities.some((a) => a.name === ability)
+              ? ability
+              : "",
           nature: NATURES.includes(parsedSet.nature) ? parsedSet.nature : "",
           evs: {
             hp: parsedSet.evs.hp ?? 0,
@@ -673,11 +1191,55 @@
           },
         };
       });
+      if (!isActive(epoch)) return;
+      pruneMetadataWarning();
+      if (
+        failedMembers.size > 0 ||
+        capSkipped.size > 0 ||
+        failedMeta.size > 0
+      ) {
+        const parts: string[] = [];
+        if (failedMembers.size > 0) {
+          parts.push(
+            `couldn't load ${[...failedMembers].map(formatName).join(", ")}`,
+          );
+        }
+        if (failedMeta.size > 0) {
+          parts.push(
+            `move data unavailable for ${[...failedMeta].map(formatName).join(", ")}`,
+          );
+        }
+        if (capSkipped.size > 0) {
+          parts.push(
+            `skipped ${[...capSkipped].map(formatName).join(", ")} - team is full (6 max)`,
+          );
+        }
+        const prefix = changed ? "Partial import" : "Import failed";
+        let message = `${prefix}: ${parts.join("; ")}.`;
+        if (failedMembers.size > 0 || failedMeta.size > 0) {
+          message += " Check your connection and try again.";
+        }
+        if (capSkipped.size > 0) {
+          message += " Free a slot and try again.";
+        }
+        importError = message;
+        if (changed) {
+          dockSyncEnabled = true;
+          slotError = "";
+          teamError = "";
+          syncUrl();
+        }
+        return;
+      }
+      dockSyncEnabled = true;
+      slotError = "";
+      teamError = "";
+      importError = "";
       syncUrl();
       showImport = false;
       importText = "";
     } finally {
-      importLoading = false;
+      if (isActive(epoch)) importLoading = false;
     }
   }
 
@@ -702,27 +1264,69 @@
     team.some((_p, i) => (sets[i]?.moves ?? []).some(Boolean)),
   );
 
-  /** Best type-effectiveness multiplier of the team's chosen moves per defending type. */
+  /** Members whose chosen moves/ability lack usable metadata. */
+  let unresolvedMoveData = $derived.by(() => {
+    const unresolved = new Set<string>();
+    for (let i = 0; i < team.length; i++) {
+      const set = sets[i];
+      const name = team[i]?.name;
+      if (!set || !name) continue;
+      const hasMoves = set.moves.some(Boolean);
+      if (!hasMoves && !set.ability) continue;
+      const meta = metaCache[name];
+      if (!meta) {
+        unresolved.add(name);
+        continue;
+      }
+      if (
+        hasMoves &&
+        set.moves.some(
+          (selected) =>
+            selected && !meta.moves.some((o) => o.name === selected),
+        )
+      ) {
+        unresolved.add(name);
+        continue;
+      }
+      if (set.ability && !meta.abilities.some((a) => a.name === set.ability)) {
+        unresolved.add(name);
+      }
+    }
+    return [...unresolved];
+  });
+
+  /**
+   * Best type-effectiveness multiplier of the team's chosen moves per defending
+   * type. Unresolved moves count as neutral (1x) so missing metadata never
+   * creates false blind spots.
+   */
   let offense = $derived.by(() => {
     const best: Record<string, number> = {};
     for (const t of ALL_TYPES) best[t] = 0;
     for (let i = 0; i < team.length; i++) {
       const meta = metaCache[team[i].name];
       const set = sets[i];
-      if (!meta || !set) continue;
+      if (!set) continue;
       for (const moveName of set.moves.filter(Boolean)) {
-        const m = meta.moves.find((o) => o.name === moveName);
-        if (!m) continue;
-        const chart = TYPE_CHART[m.type];
-        if (!chart) continue;
-        for (const [defType, mult] of Object.entries(chart)) {
-          if (mult > best[defType]) best[defType] = mult;
+        const m = meta?.moves.find((o) => o.name === moveName);
+        const chart = m ? TYPE_CHART[m.type] : undefined;
+        if (!chart) {
+          for (const t of ALL_TYPES) {
+            if (best[t] < 1) best[t] = 1;
+          }
+          continue;
+        }
+        for (const t of ALL_TYPES) {
+          const mult = chart[t] ?? 1;
+          if (mult > best[t]) best[t] = mult;
         }
       }
     }
     return best;
   });
   let teamStrong = $derived(ALL_TYPES.filter((t) => offense[t] >= 2));
+  // Blind spots: every chosen move is resisted or immune, so the team cannot
+  // hit that defending type for neutral damage.
   let teamBlind = $derived(
     teamHasMoves ? ALL_TYPES.filter((t) => offense[t] < 1) : [],
   );
@@ -767,26 +1371,32 @@
       }
     }
     if (teamHasMoves) {
-      if (teamBlind.length > 0) {
+      if (unresolvedMoveData.length > 0) {
+        const shown = unresolvedMoveData.slice(0, 4).map(formatName).join(", ");
+        out.push({
+          tone: "info",
+          text: `Move data isn't available for ${shown}${unresolvedMoveData.length > 4 ? ` (+${unresolvedMoveData.length - 4} more)` : ""}. Coverage and blind spots may be incomplete.`,
+        });
+      } else if (teamBlind.length > 0) {
         const shown = teamBlind.slice(0, 4).map(formatName).join(", ");
         out.push({
           tone: "weak",
-          text: `No super-effective move vs ${shown}${teamBlind.length > 4 ? ` +${teamBlind.length - 4} more` : ""}`,
+          text: `No move can hit ${shown} for neutral damage (resisted or immune)${teamBlind.length > 4 ? ` (+${teamBlind.length - 4} more)` : ""}.`,
         });
       } else {
         out.push({
           tone: "good",
-          text: "Your chosen moves hit every type super effectively.",
+          text: "Your chosen moves can hit every type for neutral damage or better.",
         });
       }
-      if (moveSplit.total > 0) {
+      if (moveSplit.total > 0 && unresolvedMoveData.length === 0) {
         const physPct = Math.round(
           (moveSplit.physical / moveSplit.total) * 100,
         );
         if (physPct >= 75 || physPct <= 25) {
           out.push({
             tone: "info",
-            text: `Attack split is ${physPct}% physical / ${100 - physPct}% special and status — consider mixing damage types.`,
+            text: `Attack split is ${physPct}% physical / ${100 - physPct}% special and status - consider mixing damage types.`,
           });
         } else {
           out.push({
@@ -879,7 +1489,7 @@
       title: "Shared weaknesses",
       color: styles.sectionRed,
       types: teamWeak,
-      empty: "None — nice!",
+      empty: "None - nice!",
     },
     {
       title: "Resistances",
@@ -888,19 +1498,23 @@
       empty: "None",
     },
     {
-      title: "Strong coverage",
+      title: "Super-effective coverage",
       color: styles.sectionGreen,
       types: teamStrong,
       empty: teamHasMoves
-        ? "Nothing hits super effectively"
+        ? unresolvedMoveData.length > 0
+          ? "Move data unavailable"
+          : "Nothing hits super effectively"
         : "Pick moves to see coverage",
     },
     {
-      title: "Blind spots",
+      title: "Blind spots (resisted or immune)",
       color: styles.sectionRed,
       types: teamBlind,
       empty: teamHasMoves
-        ? "None — great coverage!"
+        ? unresolvedMoveData.length > 0
+          ? "Move data unavailable"
+          : "None - every type can be hit at least neutrally"
         : "Pick moves to see coverage",
     },
   ]);
@@ -930,6 +1544,49 @@
   <title>Team Builder — PokéRemote</title>
 </svelte:head>
 
+{#snippet savedTeamsList()}
+  {#if saved.length > 0}
+    <div {...stylex.attrs(styles.savedSection)}>
+      <h3 {...stylex.attrs(styles.savedTitle)}>Saved teams (click to load)</h3>
+      <div {...stylex.attrs(styles.savedList)}>
+        {#each saved as t}
+          <div {...stylex.attrs(styles.savedItem)}>
+            <button
+              type="button"
+              onclick={() => loadSavedTeam(t)}
+              disabled={busy}
+              {...stylex.attrs(styles.savedLoadBtn)}
+              title={`Load ${t.name}`}
+            >
+              <span {...stylex.attrs(styles.savedSprites)}>
+                {#each t.ids.slice(0, 6) as id}
+                  <PokemonImage
+                    src={spriteUrl(id)}
+                    {id}
+                    alt=""
+                    sx={styles.savedSprite}
+                  />
+                {/each}
+              </span>
+              <span {...stylex.attrs(styles.savedName)}>{t.name}</span>
+            </button>
+            <button
+              type="button"
+              onclick={() => removeSavedTeam(t.name)}
+              disabled={busy}
+              aria-label={`Delete saved team ${t.name}`}
+              title="Delete team"
+              {...stylex.attrs(styles.savedDeleteBtn)}
+            >
+              <Icon name="trash" size="xs" />
+            </button>
+          </div>
+        {/each}
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <div {...stylex.attrs(shared.toolShell)}>
   <div {...stylex.attrs(shared.toolHero)}>
     <div {...stylex.attrs(styles.heroRow)}>
@@ -954,7 +1611,7 @@
       <button
         type="button"
         onclick={exportTeam}
-        disabled={team.length === 0}
+        disabled={team.length === 0 || busy}
         {...stylex.attrs(styles.accentButton, styles.shareButton)}
         >{copyStatus === "copied"
           ? "Link copied!"
@@ -965,7 +1622,7 @@
       <button
         type="button"
         onclick={exportShowdown}
-        disabled={team.length === 0}
+        disabled={team.length === 0 || busy}
         {...stylex.attrs(styles.secondaryButton)}
         >{showdownStatus === "copied"
           ? "Copied!"
@@ -976,11 +1633,14 @@
       <button
         type="button"
         onclick={toggleImport}
+        disabled={busy}
         aria-expanded={showImport}
         {...stylex.attrs(styles.secondaryButton)}
         >{showImport ? "Close import" : "Import from Showdown"}</button
       >
-      <ClearButton onclick={clearState} />
+      {#if !loadingTeam && !importLoading}
+        <ClearButton onclick={clearState} />
+      {/if}
     </div>
     <span role="status" aria-live="polite" data-sr-only>
       {copyStatus === "copied"
@@ -1000,8 +1660,12 @@
     <PokemonSearch
       bind:value={search}
       options={allNames.filter((n) => !team.some((t) => t.id === n.id))}
-      disabled={team.length >= 6}
-      placeholder={team.length >= 6 ? "Team is full" : "Add a Pokémon..."}
+      disabled={team.length >= 6 || loadingTeam || importLoading}
+      placeholder={loadingTeam
+        ? "Loading team..."
+        : team.length >= 6
+          ? "Team is full"
+          : "Add a Pokémon..."}
       onselect={addToTeam}
     />
     {#if loading}<div {...stylex.attrs(styles.loadingRow)}>
@@ -1019,6 +1683,7 @@
           bind:this={importTextarea}
           bind:value={importText}
           rows={6}
+          disabled={busy}
           aria-label="Paste a Pokémon Showdown team"
           placeholder={"Paste a Showdown team here, e.g.\n\nGarchomp @ Rocky Helmet\nAbility: Rough Skin\nEVs: 252 HP / 4 Atk / 252 Spe\nJolly Nature\n- Earthquake\n- Stealth Rock\n- Dragon Claw\n- Swords Dance"}
           {...stylex.attrs(styles.importTextarea)}></textarea>
@@ -1028,7 +1693,7 @@
         <div {...stylex.attrs(styles.importActions)}>
           <button
             onclick={importShowdown}
-            disabled={importLoading || !importText.trim()}
+            disabled={busy || !importText.trim()}
             {...stylex.attrs(styles.accentButton, styles.importButton)}
             >{importLoading ? "Importing…" : "Import"}</button
           >
@@ -1040,6 +1705,18 @@
     {/if}
   </div>
 
+  {#if loadingTeam}
+    <div role="status" aria-live="polite" {...stylex.attrs(styles.teamLoading)}>
+      <Pokeball spinning sx={styles.pokeballSm} />
+      <span>Loading team...</span>
+    </div>
+  {/if}
+  {#if combinedTeamError}
+    <p role="alert" {...stylex.attrs(styles.errorText, styles.teamError)}>
+      {combinedTeamError}
+    </p>
+  {/if}
+
   <div {...stylex.attrs(styles.slotsGrid)}>
     {#each Array(6) as _, i}
       {#if team[i]}
@@ -1049,6 +1726,7 @@
         <div {...stylex.attrs(styles.slotWrap)}>
           <button
             type="button"
+            disabled={busy}
             {...stylex.attrs(
               shared.panel,
               styles.slotButton,
@@ -1058,7 +1736,7 @@
               if (e.shiftKey) quickInspector.open(p.name);
               else editPokemon(i);
             }}
-            title={hoverTitle(i)}
+            title={busy ? "Team is loading..." : hoverTitle(i)}
           >
             <PokemonImage
               src={p.sprites.other["official-artwork"].front_default}
@@ -1088,10 +1766,10 @@
           <div {...stylex.attrs(styles.slotActionsRow)}>
             <button
               type="button"
-              disabled={i === 0}
+              disabled={busy || i === 0}
               onclick={() => moveSlot(i, -1)}
               aria-label="Move slot left"
-              title="Move left"
+              title={busy ? "Team is loading..." : "Move left"}
               {...stylex.attrs(styles.slotActionBtn)}
             >
               <Icon name="chevron-left" size="xs" />
@@ -1106,10 +1784,10 @@
             </a>
             <button
               type="button"
-              disabled={i >= team.length - 1}
+              disabled={busy || i >= team.length - 1}
               onclick={() => moveSlot(i, 1)}
               aria-label="Move slot right"
-              title="Move right"
+              title={busy ? "Team is loading..." : "Move right"}
               {...stylex.attrs(styles.slotActionBtn)}
             >
               <Icon name="chevron-right" size="xs" />
@@ -1122,8 +1800,10 @@
           >
           <button
             type="button"
+            disabled={busy}
             onclick={() => removeFromTeam(p.id)}
             aria-label="Remove from team"
+            title={busy ? "Team is loading..." : "Remove from team"}
             {...stylex.attrs(styles.removeButton)}>×</button
           >
         </div>
@@ -1136,11 +1816,10 @@
     {/each}
   </div>
 
-  {#if editingIndex != null && team[editingIndex]}
+  {#if editingIndex != null && team[editingIndex] && !busy}
     {@const i = editingIndex}
     {@const p = team[i]}
     {@const s = sets[i] ?? initSet()}
-    {@const color = typeColor(p.types)}
     <div {...stylex.attrs(shared.panel, styles.editorPanel)}>
       <div {...stylex.attrs(styles.editorHeader)}>
         <div {...stylex.attrs(styles.editorHeadLeft)}>
@@ -1168,6 +1847,15 @@
       {#if editLoading}
         <div {...stylex.attrs(styles.loadingBox)}>
           <Pokeball spinning sx={styles.pokeballMd} />
+        </div>
+      {:else if editError}
+        <div {...stylex.attrs(styles.editErrorBox)} role="alert">
+          <p {...stylex.attrs(styles.errorText)}>{editError}</p>
+          <button
+            type="button"
+            onclick={retryEdit}
+            {...stylex.attrs(styles.secondaryButton)}>Try again</button
+          >
         </div>
       {:else}
         <div {...stylex.attrs(styles.editorGrid)}>
@@ -1276,8 +1964,9 @@
                 evs={s.evs}
                 oninput={setEv}
                 onpreset={(evs) => {
-                  if (editingIndex == null) return;
+                  if (busy || editingIndex == null) return;
                   evWarning = "";
+                  dockSyncEnabled = true;
                   updateSetAt(editingIndex, { evs });
                   syncUrl();
                 }}
@@ -1353,24 +2042,29 @@
         <button
           type="button"
           onclick={startSampleTeam}
+          disabled={busy}
           {...stylex.attrs(styles.accentButton)}>Try a sample team</button
         >
         <button
           type="button"
           onclick={surpriseTeam}
+          disabled={busy}
           {...stylex.attrs(styles.secondaryButton)}>Surprise me</button
         >
         <button
           type="button"
           onclick={toggleImport}
+          disabled={busy}
           {...stylex.attrs(styles.secondaryButton)}>Paste Showdown</button
         >
         <button
           type="button"
           onclick={focusTeamSearch}
+          disabled={busy}
           {...stylex.attrs(styles.secondaryButton)}>Add from Pokédex</button
         >
       </div>
+      {@render savedTeamsList()}
     </div>
   {:else}
     <div {...stylex.attrs(styles.coverageGrid)}>
@@ -1443,7 +2137,7 @@
                   <span
                     {...stylex.attrs(
                       styles.heatTypeName,
-                      dynamic.color(TYPE_COLORS[t]),
+                      dynamic.color(typeTextColor(t)),
                     )}>{t}</span
                   >
                   <span {...stylex.attrs(styles.heatStatus)}>
@@ -1529,46 +2223,7 @@
             </div>
           </div>
         {/if}
-        {#if saved.length}
-          <div>
-            <h3 {...stylex.attrs(styles.savedTitle)}>
-              Saved teams (click to load)
-            </h3>
-            <div {...stylex.attrs(styles.savedList)}>
-              {#each saved.slice(0, 6) as t}
-                <div {...stylex.attrs(styles.savedItem)}>
-                  <button
-                    type="button"
-                    onclick={() => loadSavedTeam(t)}
-                    {...stylex.attrs(styles.savedLoadBtn)}
-                    title={`Load ${t.name}`}
-                  >
-                    <span {...stylex.attrs(styles.savedSprites)}>
-                      {#each t.ids.slice(0, 6) as id}
-                        <PokemonImage
-                          src={spriteUrl(id)}
-                          {id}
-                          alt=""
-                          sx={styles.savedSprite}
-                        />
-                      {/each}
-                    </span>
-                    <span {...stylex.attrs(styles.savedName)}>{t.name}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onclick={() => removeSavedTeam(t.name)}
-                    aria-label={`Delete saved team ${t.name}`}
-                    title="Delete team"
-                    {...stylex.attrs(styles.savedDeleteBtn)}
-                  >
-                    <Icon name="trash" size="xs" />
-                  </button>
-                </div>
-              {/each}
-            </div>
-          </div>
-        {/if}
+        {@render savedTeamsList()}
       </div>
     </div>
 
@@ -1617,9 +2272,17 @@
         <h2 {...stylex.attrs(styles.panelTitle)}>Offense Balance</h2>
         {#if moveSplit.total === 0}
           <p {...stylex.attrs(styles.coverageEmpty)}>
-            Assign moves to teammates to see Physical vs Special balance.
+            {unresolvedMoveData.length > 0
+              ? "Move data unavailable for chosen moves. Open a slot or reload to retry."
+              : "Assign moves to teammates to see Physical vs Special balance."}
           </p>
         {:else}
+          {#if unresolvedMoveData.length > 0}
+            <p {...stylex.attrs(styles.coverageEmpty)}>
+              Move data unavailable for some chosen moves; this split is
+              incomplete.
+            </p>
+          {/if}
           <div {...stylex.attrs(styles.splitBar)}>
             {#if moveSplit.physical > 0}
               <div

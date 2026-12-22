@@ -29,7 +29,7 @@
     if (next === activeTab) return;
     const params = new URLSearchParams();
     params.set("tab", next);
-    sync.push(params);
+    sync.pushMerged(params, ["q"]);
   }
 
   let tabTitle = $derived(
@@ -52,35 +52,37 @@
     </p>
   </div>
 
-  <!-- svelte-ignore a11y_interactive_supports_focus -->
-  <div
-    role="tablist"
-    aria-label="Reference database section"
-    data-scroll-fade="x"
-    onkeydown={(e) =>
-      tabListKeydown(
-        e,
-        TABS.map((t) => t.id),
-        activeTab,
-        selectTab,
-      )}
-    {...stylex.attrs(styles.tabBar)}
-  >
-    {#each TABS as t}
-      <button
-        type="button"
-        id={`ref-tab-${t.id}`}
-        role="tab"
-        aria-selected={activeTab === t.id}
-        aria-controls={`ref-panel-${t.id}`}
-        tabindex={activeTab === t.id ? 0 : -1}
-        onclick={() => selectTab(t.id)}
-        {...stylex.attrs(styles.tab, activeTab === t.id && styles.tabActive)}
-      >
-        <Icon name={t.icon} size="xs" />
-        <span>{t.label}</span>
-      </button>
-    {/each}
+  <div {...stylex.attrs(styles.tabBarWrap)}>
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <div
+      role="tablist"
+      aria-label="Reference database section"
+      data-scroll-fade="x"
+      onkeydown={(e) =>
+        tabListKeydown(
+          e,
+          TABS.map((t) => t.id),
+          activeTab,
+          selectTab,
+        )}
+      {...stylex.attrs(shared.tabBar)}
+    >
+      {#each TABS as t}
+        <button
+          type="button"
+          id={`ref-tab-${t.id}`}
+          role="tab"
+          aria-selected={activeTab === t.id}
+          aria-controls={activeTab === t.id ? `ref-panel-${t.id}` : undefined}
+          tabindex={activeTab === t.id ? 0 : -1}
+          onclick={() => selectTab(t.id)}
+          {...stylex.attrs(shared.tab, activeTab === t.id && shared.tabActive)}
+        >
+          <Icon name={t.icon} size="xs" />
+          <span>{t.label}</span>
+        </button>
+      {/each}
+    </div>
   </div>
 
   <div

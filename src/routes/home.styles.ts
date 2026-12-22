@@ -813,15 +813,15 @@ export const styles = stylex.create({
     color: tokens.muted,
   },
   rankGold: {
-    color: "#f59e0b",
+    color: tokens.rankGold,
     fontWeight: 800,
   },
   rankSilver: {
-    color: "#94a3b8",
+    color: tokens.rankSilver,
     fontWeight: 800,
   },
   rankBronze: {
-    color: "#d97706",
+    color: tokens.rankBronze,
     fontWeight: 800,
   },
   th: {

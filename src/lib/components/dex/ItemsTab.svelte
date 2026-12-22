@@ -6,8 +6,9 @@
   import EmptyState from "#lib/components/EmptyState.svelte";
   import SearchInput from "#lib/components/SearchInput.svelte";
   import Skeleton from "#lib/components/Skeleton.svelte";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import * as stylex from "@stylexjs/stylex";
+  import { pageUrlSync } from "#lib/url-state.js";
   import { styles } from "./ItemsTab.styles";
 
   const CATEGORIES: { id: string; label: string; slugs: string[] }[] = [
@@ -53,24 +54,70 @@
   let error = $state<string | null>(null);
   let nextOffset = $state(0);
   let total = $state(0);
-  let search = $state("");
+  const sync = pageUrlSync("/reference");
+  const initialQ = page.url.searchParams.get("q") ?? "";
+  let lastQParam = initialQ;
+  let search = $state(initialQ);
+  let searchSyncReady = false;
   let activeCategory = $state("");
   let categoryItems = $state<ItemSummary[]>([]);
+  let categoryTotal = $state(0);
+  let categoryTruncated = $state(false);
+  let categoryFailed = $state(0);
   let categoryLoading = $state(false);
+  let categoryError = $state<string | null>(null);
   let categoryGen = 0;
   let searchResults = $state<ItemSummary[]>([]);
   let searchLoading = $state(false);
+  let searchError = $state<string | null>(null);
+  let searchTotal = $state(0);
+  let searchTruncated = $state(false);
+  let searchFailed = $state(0);
+  let searchAttempt = $state(0);
   let searchGen = 0;
+  let qSyncTimer: ReturnType<typeof setTimeout> | undefined;
   let stalled = $state(false);
   let visibleCount = $state(VISIBLE_STEP);
 
-  let lastQ = "";
+  // Two-way sync between the local search box and the reference page's q param.
   $effect(() => {
     const q = page.url.searchParams.get("q") ?? "";
-    if (q !== lastQ) {
-      lastQ = q;
-      if (q) search = q;
+    if (q === lastQParam) return;
+    lastQParam = q;
+    search = q;
+  });
+
+  $effect(() => {
+    const q = search;
+    if (!searchSyncReady) {
+      searchSyncReady = true;
+      return;
     }
+    const trimmed = q.trim();
+    if (qSyncTimer !== undefined) {
+      clearTimeout(qSyncTimer);
+      qSyncTimer = undefined;
+    }
+    if (!trimmed) {
+      if (lastQParam === "") return;
+      lastQParam = "";
+      sync.pushMerged(new URLSearchParams(), ["q"]);
+      return;
+    }
+    qSyncTimer = setTimeout(() => {
+      qSyncTimer = undefined;
+      if (trimmed === lastQParam) return;
+      lastQParam = trimmed;
+      const params = new URLSearchParams();
+      params.set("q", trimmed);
+      sync.pushMerged(params);
+    }, 200);
+    return () => {
+      if (qSyncTimer !== undefined) {
+        clearTimeout(qSyncTimer);
+        qSyncTimer = undefined;
+      }
+    };
   });
 
   // Reset pagination when the search or category changes.
@@ -79,12 +126,37 @@
     if (key) visibleCount = VISIBLE_STEP;
   });
 
+  function matchesItemSearch(item: ItemSummary, query: string): boolean {
+    const raw = query.trim().toLowerCase().replace(/\s+/g, " ");
+    if (!raw) return true;
+    const slug = raw.replace(/\s+/g, "-");
+    return (
+      item.name.includes(slug) ||
+      item.name.replace(/-/g, " ").includes(raw) ||
+      formatName(item.name).toLowerCase().includes(raw)
+    );
+  }
+
+  function mergeItemsById(
+    existing: ItemSummary[],
+    incoming: ItemSummary[],
+  ): ItemSummary[] {
+    const seen = new Set(existing.map((item) => item.id));
+    const merged = [...existing];
+    for (const item of incoming) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+    }
+    return merged;
+  }
+
   async function load(append = false) {
     const data = await getItemsList({
       limit: PAGE_SIZE,
       offset: append ? nextOffset : 0,
     });
-    items = append ? [...items, ...data.results] : data.results;
+    items = mergeItemsById(append ? items : [], data.results);
     nextOffset = data.next_offset;
     total = data.count;
   }
@@ -131,53 +203,112 @@
     }
   }
 
-  async function selectCategory(id: string) {
-    activeCategory = activeCategory === id ? "" : id;
-    if (!activeCategory) {
-      categoryItems = [];
-      categoryLoading = false;
-      return;
-    }
-    const cat = CATEGORIES.find((c) => c.id === activeCategory);
+  async function loadCategory(id: string) {
+    const cat = CATEGORIES.find((c) => c.id === id);
     if (!cat || cat.slugs.length === 0) return;
     const gen = ++categoryGen;
     categoryLoading = true;
+    categoryError = null;
+    categoryTruncated = false;
+    categoryFailed = 0;
     try {
-      const list = await getItemsByCategories(cat.slugs);
+      const {
+        items: list,
+        total: categoryCount,
+        truncated,
+        failed,
+      } = await getItemsByCategories(cat.slugs);
       if (gen === categoryGen) {
         categoryItems = list;
+        categoryTotal = categoryCount;
+        categoryTruncated = truncated;
+        categoryFailed = failed;
       }
-    } catch {
-      if (gen === categoryGen) categoryItems = [];
+    } catch (e: any) {
+      if (gen === categoryGen) {
+        categoryItems = [];
+        categoryTotal = 0;
+        categoryTruncated = false;
+        categoryFailed = 0;
+        categoryError =
+          e.message ||
+          "Couldn't load this item category. Check your connection and try again.";
+      }
     } finally {
       if (gen === categoryGen) categoryLoading = false;
     }
   }
 
+  async function selectCategory(id: string) {
+    activeCategory = activeCategory === id ? "" : id;
+    if (!activeCategory) {
+      categoryGen++;
+      categoryItems = [];
+      categoryTotal = 0;
+      categoryTruncated = false;
+      categoryFailed = 0;
+      categoryError = null;
+      categoryLoading = false;
+      return;
+    }
+    await loadCategory(activeCategory);
+  }
+
+  onDestroy(() => {
+    searchGen++;
+    categoryGen++;
+  });
+
   $effect(() => {
     const q = search.trim().toLowerCase();
+    void searchAttempt;
+    const gen = ++searchGen;
     if (!q) {
       searchResults = [];
+      searchTotal = 0;
+      searchTruncated = false;
+      searchFailed = 0;
       searchLoading = false;
+      searchError = null;
       return;
     }
     if (activeCategory) {
       // Filter the already-loaded category locally when a category is active.
+      searchResults = [];
+      searchTotal = 0;
+      searchTruncated = false;
+      searchFailed = 0;
       searchLoading = false;
+      searchError = null;
       return;
     }
-    const gen = ++searchGen;
+    searchLoading = true;
+    searchError = null;
+    searchTruncated = false;
+    searchFailed = 0;
     const timer = setTimeout(async () => {
-      searchLoading = true;
       try {
-        const results = await searchItems(q);
+        const {
+          items: results,
+          totalMatches,
+          truncated,
+          failed,
+        } = await searchItems(q);
         if (gen === searchGen) {
           searchResults = results;
+          searchTotal = totalMatches;
+          searchTruncated = truncated;
+          searchFailed = failed;
           searchLoading = false;
         }
       } catch {
         if (gen === searchGen) {
           searchResults = [];
+          searchTotal = 0;
+          searchTruncated = false;
+          searchFailed = 0;
+          searchError =
+            "Couldn't search items. Check your connection and try again.";
           searchLoading = false;
         }
       }
@@ -189,11 +320,7 @@
     const q = search.trim().toLowerCase();
     if (activeCategory) {
       return q
-        ? categoryItems.filter(
-            (i) =>
-              i.name.includes(q) ||
-              formatName(i.name).toLowerCase().includes(q),
-          )
+        ? categoryItems.filter((i) => matchesItemSearch(i, q))
         : categoryItems;
     }
     return q ? searchResults : items;
@@ -204,8 +331,34 @@
   let hasFilter = $derived(Boolean(search.trim() || activeCategory));
 
   let countLabel = $derived.by(() => {
+    const q = search.trim();
+    if (activeCategory) {
+      if (
+        categoryLoading ||
+        categoryError ||
+        categoryFailed > 0 ||
+        !categoryTotal
+      )
+        return "";
+      if (categoryTruncated) {
+        if (q) {
+          return `${filtered.length} matches in first ${categoryItems.length} of ${categoryTotal}`;
+        }
+        return `First ${categoryItems.length} of ${categoryTotal} items`;
+      }
+      if (q) return `${filtered.length} of ${categoryTotal} items`;
+      return `${categoryTotal} items`;
+    }
+    if (q) {
+      if (searchLoading || searchError || searchFailed > 0) return "";
+      if (!searchTotal) return "0 matches";
+      if (searchTruncated) {
+        return `First ${searchResults.length} of ${searchTotal} matches`;
+      }
+      return `${filtered.length} of ${searchTotal} matches`;
+    }
+    if (error) return "";
     if (!total) return "";
-    if (hasFilter) return `${filtered.length} of ${total} items`;
     return `${total} items`;
   });
 
@@ -254,20 +407,78 @@
   </div>
 </div>
 
+{#if activeCategory && !categoryLoading && !categoryError && categoryFailed > 0 && filtered.length > 0}
+  <div role="status" {...stylex.attrs(styles.partialNotice)}>
+    <span>
+      {categoryFailed}
+      {categoryFailed === 1 ? "item" : "items"} failed to load.
+    </span>
+    <button
+      type="button"
+      onclick={() => loadCategory(activeCategory)}
+      {...stylex.attrs(styles.retryButton)}
+    >
+      Retry
+    </button>
+  </div>
+{:else if !activeCategory && search.trim() && !searchLoading && !searchError && searchFailed > 0 && filtered.length > 0}
+  <div role="status" {...stylex.attrs(styles.partialNotice)}>
+    <span>
+      {searchFailed}
+      {searchFailed === 1 ? "item" : "items"} failed to load.
+    </span>
+    <button
+      type="button"
+      onclick={() => (searchAttempt += 1)}
+      {...stylex.attrs(styles.retryButton)}
+    >
+      Retry
+    </button>
+  </div>
+{/if}
+
 {#if (loading && !activeCategory) || categoryLoading}
   <Skeleton rows={12} />
-{:else if error && items.length === 0 && !activeCategory}
+{:else if error && items.length === 0 && !activeCategory && !search.trim()}
   <EmptyState
     title="Failed to load items"
     subtitle={error}
     actionLabel="Try again"
     onaction={retryInitial}
   />
+{:else if categoryError && activeCategory}
+  <EmptyState
+    title="Failed to load items"
+    subtitle={categoryError}
+    actionLabel="Try again"
+    onaction={() => loadCategory(activeCategory)}
+  />
 {:else if search && !activeCategory && searchLoading}
   <div {...stylex.attrs(styles.loadingWrap)}>
     <Pokeball spinning sx={styles.pokeball} />
   </div>
-{:else if filtered.length === 0}
+{:else if searchError && !activeCategory}
+  <EmptyState
+    title="Failed to search items"
+    subtitle={searchError}
+    actionLabel="Try again"
+    onaction={() => (searchAttempt += 1)}
+  />
+{:else if activeCategory && categoryFailed > 0 && filtered.length === 0}
+  <EmptyState
+    title="Some items failed to load"
+    subtitle={`${categoryFailed} ${categoryFailed === 1 ? "item" : "items"} couldn't be loaded. Try again.`}
+    actionLabel="Try again"
+    onaction={() => loadCategory(activeCategory)}
+  />
+{:else if !activeCategory && search.trim() && searchFailed > 0 && filtered.length === 0}
+  <EmptyState
+    title="Some items failed to load"
+    subtitle={`${searchFailed} ${searchFailed === 1 ? "item" : "items"} couldn't be loaded. Try again.`}
+    actionLabel="Try again"
+    onaction={() => (searchAttempt += 1)}
+  />
+{:else if filtered.length === 0 && !searchLoading && !categoryLoading}
   <EmptyState
     title="No items match"
     subtitle="Try a different search term or category."

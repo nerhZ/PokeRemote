@@ -37,5 +37,8 @@ export const styles = stylex.create({
     borderRadius: "1rem",
     backgroundColor: tokens.surf3,
     height: "6rem",
+    "@media (prefers-reduced-motion: reduce)": {
+      animationName: "none",
+    },
   },
 });

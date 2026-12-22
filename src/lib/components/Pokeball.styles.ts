@@ -21,5 +21,8 @@ export const styles = stylex.create({
     animationIterationCount: "infinite",
     borderColor: `color-mix(in srgb, ${tokens.text} 15%, transparent)`,
     borderTopColor: tokens.text,
+    "@media (prefers-reduced-motion: reduce)": {
+      animationName: "none",
+    },
   },
 });

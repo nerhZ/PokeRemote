@@ -1,5 +1,6 @@
 import { browser } from "$app/env";
 import { ALL_TYPES, computeTypeEffectiveness } from "#lib/pokemon-types.js";
+import { toast } from "#lib/toast.svelte.js";
 
 const DOCK_KEY = "pokeremote:team-dock";
 
@@ -89,6 +90,8 @@ export const teamDock = {
       members = next;
       if (isDesktop()) collapsed = false;
       persist(next);
+    } else {
+      toast.show("Team tray is full (6/6). Remove a Pokémon first.");
     }
   },
   remove(id: number) {

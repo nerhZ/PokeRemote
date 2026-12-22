@@ -31,6 +31,7 @@
     spriteUrl,
     tokenMatch,
     typeColor,
+    typeTextForColor,
   } from "#lib/pokemon-types.js";
   import {
     getFavorites,
@@ -48,6 +49,7 @@
   import Popover from "#lib/components/Popover.svelte";
   import Icon from "#lib/components/Icon.svelte";
   import { dynamic } from "../lib/styles/dynamic.stylex";
+  import { tokens } from "../lib/styles/tokens.stylex";
   import { styles } from "./home.styles";
 
   let allPokemon = $state<CachedPokemonSummary[]>([]);
@@ -676,7 +678,8 @@
   const isDexOrder = $derived(sortBy === "id-asc" || sortBy === "id-desc");
 
   // When sorted by dex number, split the grid into sticky generation sections
-  // so 1,025 cards become scannable instead of one endless wall.
+  // so 1,025 cards become scannable instead of one endless wall. Descending
+  // dex order reverses the sections so the visible order matches the sort.
   let gridGroups = $derived.by(() => {
     if (!isDexOrder)
       return [{ id: "all", label: "", region: "", items: filtered }];
@@ -686,7 +689,8 @@
       region: string;
       items: CachedPokemonSummary[];
     }[] = [];
-    for (const gen of GEN_RANGES) {
+    const gens = sortBy === "id-desc" ? [...GEN_RANGES].reverse() : GEN_RANGES;
+    for (const gen of gens) {
       const items = filtered.filter((p) => p.gen === gen.label);
       if (!items.length) continue;
       const short = generationShortLabel(gen.label);
@@ -726,10 +730,10 @@
   }
 
   function statHeatColor(val: number): string {
-    if (val >= 120) return "#22c55e";
-    if (val >= 90) return "#84cc16";
-    if (val >= 65) return "#f59e0b";
-    return "#ef4444";
+    if (val >= 120) return tokens.pokemonGreen;
+    if (val >= 90) return tokens.statMid;
+    if (val >= 65) return tokens.yellowText;
+    return tokens.pokemonRed;
   }
 
   let totalCount = $derived(allPokemon.length || TOTAL_SPECIES);
@@ -740,6 +744,7 @@
 </svelte:head>
 
 <div {...stylex.attrs(styles.root)}>
+  <h1 data-sr-only>Pokédex</h1>
   <div {...stylex.attrs(styles.container)}>
     <!-- Search & filter toolbar -->
     <div {...stylex.attrs(styles.commandBar)}>
@@ -788,6 +793,8 @@
         <button
           type="button"
           onclick={() => (filtersOpen = !filtersOpen)}
+          aria-expanded={filtersOpen}
+          aria-controls="dex-filters"
           {...stylex.attrs(
             styles.controlBtn,
             filtersOpen && styles.controlBtnActive,
@@ -835,24 +842,34 @@
             <option value="id-desc">Dex # ↓</option>
           </optgroup>
           <optgroup label="Name">
-            <option value="name-asc">Name A–Z</option>
-            <option value="name-desc">Name Z–A</option>
+            <option value="name-asc">Name A-Z</option>
+            <option value="name-desc">Name Z-A</option>
           </optgroup>
           <optgroup label="Base stats">
             <option value="bst-desc">BST ↓</option>
             <option value="bst-asc">BST ↑</option>
             <option value="hp-desc">HP ↓</option>
+            <option value="hp-asc">HP ↑</option>
             <option value="atk-desc">Attack ↓</option>
+            <option value="atk-asc">Attack ↑</option>
             <option value="def-desc">Defense ↓</option>
+            <option value="def-asc">Defense ↑</option>
             <option value="spa-desc">Sp. Atk ↓</option>
+            <option value="spa-asc">Sp. Atk ↑</option>
             <option value="spd-desc">Sp. Def ↓</option>
+            <option value="spd-asc">Sp. Def ↑</option>
             <option value="spe-desc">Speed ↓</option>
+            <option value="spe-asc">Speed ↑</option>
           </optgroup>
           <optgroup label="Other">
             <option value="exp-desc">Base Exp ↓</option>
+            <option value="exp-asc">Base Exp ↑</option>
             <option value="ht-desc">Height ↓</option>
+            <option value="ht-asc">Height ↑</option>
             <option value="wt-desc">Weight ↓</option>
+            <option value="wt-asc">Weight ↑</option>
             <option value="moves-desc">Moves ↓</option>
+            <option value="moves-asc">Moves ↑</option>
           </optgroup>
         </select>
 
@@ -1048,6 +1065,7 @@
     <div {...stylex.attrs(styles.workspace)}>
       <!-- Collapsible Left Filter Sidebar -->
       <aside
+        id="dex-filters"
         aria-label="Pokédex filters"
         data-sticky-under-header
         {...stylex.attrs(
@@ -1509,7 +1527,7 @@
                         <span
                           {...stylex.attrs(
                             styles.idBadge,
-                            dynamic.color(primaryColor),
+                            dynamic.color(typeTextForColor(primaryColor)),
                           )}>{formatId(p.id)}</span
                         >
                         <div {...stylex.attrs(styles.cardActionCol)}>
@@ -1581,6 +1599,8 @@
                           <button
                             type="button"
                             data-hit-expand
+                            data-popover-trigger
+                            aria-expanded={expandedId === p.id}
                             onclick={(e) => toggleForms(e, p.id)}
                             {...stylex.attrs(styles.formsBtn)}
                             >{forms.length} forms {expandedId === p.id

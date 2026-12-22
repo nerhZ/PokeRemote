@@ -88,6 +88,7 @@
   let loading = $state(true);
   let roundLoading = $state(false);
   let error = $state(false);
+  let roundError = $state("");
   let difficulty = $state<Difficulty>("normal");
   let stats = $state(getQuizStats());
   let letterHint = $state(false);
@@ -103,6 +104,7 @@
   let hintLoading = $state(false);
   let hintGen = 0;
   let roundGen = 0;
+  let hintTimer: ReturnType<typeof setTimeout> | null = null;
   let panelRef: HTMLElement | undefined = $state();
   let modeTabsRef: HTMLDivElement | undefined = $state();
   let roundRecords = $state<RoundAnswer[]>([]);
@@ -254,8 +256,9 @@
   async function newRound(autoFocus = false) {
     recapRequested = false;
     roundLoading = false;
+    roundError = "";
     revealed = false;
-    hint = "";
+    clearHint();
     guess = "";
     letterHint = false;
     typeHint = false;
@@ -343,9 +346,27 @@
     } catch {
       if (gen === roundGen) {
         roundLoading = false;
-        error = true;
+        roundError =
+          "Couldn't load this round. Check your connection and try again.";
       }
     }
+  }
+
+  function clearHint() {
+    if (hintTimer !== null) {
+      clearTimeout(hintTimer);
+      hintTimer = null;
+    }
+    hint = "";
+  }
+
+  function showTransientHint(message: string) {
+    if (hintTimer !== null) clearTimeout(hintTimer);
+    hint = message;
+    hintTimer = setTimeout(() => {
+      hint = "";
+      hintTimer = null;
+    }, 2500);
   }
 
   onMount(() => {
@@ -395,7 +416,13 @@
       }
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (hintTimer !== null) {
+        clearTimeout(hintTimer);
+        hintTimer = null;
+      }
+    };
   });
 
   function switchMode(next: QuizMode) {
@@ -438,9 +465,13 @@
       if (gen === hintGen) {
         targetDetail = detail;
         typeHint = true;
+        clearHint();
       }
     } catch {
-      if (gen === hintGen) hint = "Couldn't load type info — try again.";
+      if (gen === hintGen) {
+        clearHint();
+        hint = "Couldn't load type info. Try again.";
+      }
     } finally {
       if (gen === hintGen) hintLoading = false;
     }
@@ -506,15 +537,16 @@
   function onGuess(name: string) {
     if (!target || revealed) return;
     if (name.toLowerCase() === target.name.toLowerCase()) {
+      clearHint();
       revealed = true;
       recordResult(true);
     } else if (mode === "daily") {
+      clearHint();
       revealed = true;
       hint = `You guessed ${formatName(name)}.`;
       recordResult(false);
     } else {
-      hint = `Not ${formatName(name)} — try again!`;
-      setTimeout(() => (hint = ""), 2500);
+      showTransientHint(`Not ${formatName(name)}. Try again!`);
     }
   }
 
@@ -523,6 +555,7 @@
     const baseVal = hlStatValue(targetDetail, hlStat.key);
     const chalVal = hlStatValue(challengerDetail, hlStat.key);
     const correct = pick === "higher" ? chalVal >= baseVal : chalVal <= baseVal;
+    clearHint();
     revealed = true;
     hlOutcome = correct ? "correct" : "wrong";
     recordResult(correct);
@@ -532,6 +565,7 @@
     if (revealed || mode !== "matchup") return;
     matchupGuess = mult;
     const correct = mult === matchupExpected;
+    clearHint();
     revealed = true;
     matchupOutcome = correct ? "correct" : "wrong";
     recordResult(correct);
@@ -539,6 +573,7 @@
 
   function skip() {
     if (!target) return;
+    clearHint();
     revealed = true;
     recordResult(false);
   }
@@ -577,7 +612,7 @@
       actionLabel="Try again"
       onaction={() => window.location.reload()}
     />
-  {:else if target || mode === "matchup"}
+  {:else}
     <div bind:this={panelRef} {...stylex.attrs(shared.panel, styles.panel)}>
       <div>
         <!-- svelte-ignore a11y_interactive_supports_focus -->
@@ -704,6 +739,15 @@
       {#if roundLoading}
         <div {...stylex.attrs(styles.loadingWrap)}>
           <Pokeball spinning />
+        </div>
+      {:else if roundError}
+        <div {...stylex.attrs(styles.roundError)} role="alert">
+          <p {...stylex.attrs(styles.roundErrorText)}>{roundError}</p>
+          <button
+            type="button"
+            onclick={() => newRound(true)}
+            {...stylex.attrs(styles.nextButton)}>Try again</button
+          >
         </div>
       {:else if showRecap}
         <div {...stylex.attrs(styles.recap)}>

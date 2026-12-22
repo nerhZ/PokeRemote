@@ -2,53 +2,31 @@
 import { tokens } from "../../lib/styles/tokens.stylex";
 
 export const styles = stylex.create({
-  shell: {
-    minHeight: "calc(100dvh - 3.5rem)",
-    display: "flex",
-    flexDirection: "column",
-    paddingInline: "1rem",
-    paddingBlock: "0.5rem",
-    "@media (min-width: 48rem)": {
-      paddingInline: "1.5rem",
-    },
-  },
-  hero: {
-    marginInline: "auto",
-    marginBottom: "0.75rem",
-    maxWidth: "80rem",
-  },
-  title: {
-    fontSize: "1.5rem",
-    lineHeight: "calc(2 / 1.5)",
-    "@media (min-width: 48rem)": {
-      fontSize: "1.875rem",
-      lineHeight: "calc(2.25 / 1.875)",
-    },
-  },
-  subtitle: {
-    fontSize: "0.8125rem",
-    lineHeight: "calc(1.125 / 0.8125)",
-    "@media (min-width: 48rem)": {
-      fontSize: "0.875rem",
-      lineHeight: "calc(1.25 / 0.875)",
-    },
-  },
   scroll: {
-    marginInline: "auto",
     width: "100%",
-    maxHeight: "calc(100dvh - 11rem)",
+    maxHeight: "max(20rem, calc(100dvh - 15rem))",
     overflow: "auto",
+    scrollPaddingTop: "clamp(1.875rem, 4.5dvh, 3.25rem)",
+    scrollPaddingInlineStart: "8.5rem",
     borderRadius: "1rem",
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: tokens.border,
+    backgroundColor: tokens.card,
+    "@media (pointer: coarse)": {
+      scrollPaddingTop: "clamp(2.5rem, 4.5dvh, 3.25rem)",
+    },
   },
   grid: {
     display: "grid",
     minWidth: "65rem",
     gridTemplateColumns: "8.5rem repeat(18, minmax(3.25rem, 1fr))",
     gridTemplateRows:
-      "clamp(1.875rem, 4.5dvh, 3.25rem) repeat(18, clamp(1.45rem, calc((100dvh - 15.5rem) / 18), 2.75rem))",
+      "clamp(1.875rem, 4.5dvh, 3.25rem) repeat(18, clamp(1.45rem, calc((100dvh - 16.25rem - clamp(1.875rem, 4.5dvh, 3.25rem)) / 18), 2.75rem))",
+    "@media (pointer: coarse)": {
+      gridTemplateRows:
+        "clamp(2.5rem, 4.5dvh, 3.25rem) repeat(18, clamp(2.5rem, calc((100dvh - 16.25rem - clamp(2.5rem, 4.5dvh, 3.25rem)) / 18), 2.75rem))",
+    },
   },
   corner: {
     position: "sticky",
@@ -73,9 +51,8 @@ export const styles = stylex.create({
     paddingBottom: "0.375rem",
   },
   dualBar: {
-    marginInline: "auto",
     marginBottom: "0.75rem",
-    maxWidth: "80rem",
+    width: "100%",
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
@@ -220,13 +197,11 @@ export const styles = stylex.create({
     fontWeight: 900,
     marginRight: "0.15rem",
   },
-  dualWeak: { color: tokens.pokemonRed },
-  dualResist: { color: tokens.pokemonGreen },
-  dualImmune: { color: tokens.yellowText },
+  dualWeak: { color: tokens.matchupWeak },
+  dualResist: { color: tokens.matchupStrong },
+  dualImmune: { color: tokens.matchupImmune },
   defSummary: {
-    marginInline: "auto",
-    marginBottom: "0.75rem",
-    maxWidth: "80rem",
+    marginTop: "1rem",
     width: "100%",
     display: "flex",
     flexDirection: "column",
@@ -403,22 +378,21 @@ export const styles = stylex.create({
     textTransform: "uppercase",
   },
   cellZero: {
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    color: tokens.label,
+    backgroundColor: `color-mix(in srgb, ${tokens.text} 20%, ${tokens.card})`,
+    color: tokens.text,
   },
   cellSuper: {
-    backgroundColor: `color-mix(in srgb, ${tokens.pokemonRed} 25%, transparent)`,
-    color: tokens.pokemonRed,
+    backgroundColor: `color-mix(in srgb, ${tokens.pokemonRed} 20%, transparent)`,
+    color: `color-mix(in srgb, ${tokens.matchupWeak} 80%, ${tokens.text})`,
   },
   cellResist: {
-    backgroundColor: `color-mix(in srgb, ${tokens.pokemonGreen} 25%, transparent)`,
-    color: tokens.pokemonGreen,
+    backgroundColor: `color-mix(in srgb, ${tokens.pokemonGreen} 20%, transparent)`,
+    color: `color-mix(in srgb, ${tokens.matchupStrong} 80%, ${tokens.text})`,
   },
   cellNeutral: {
     color: tokens.labelMuted,
   },
   legend: {
-    marginInline: "auto",
     marginTop: "0.75rem",
     display: "flex",
     width: "100%",
@@ -450,7 +424,7 @@ export const styles = stylex.create({
     height: "0.625rem",
     width: "0.625rem",
     borderRadius: "0.25rem",
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
+    backgroundColor: `color-mix(in srgb, ${tokens.text} 20%, ${tokens.card})`,
   },
   legendSwatchNeutral: {
     height: "0.625rem",

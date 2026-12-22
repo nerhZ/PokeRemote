@@ -8,6 +8,13 @@
   import PokemonImage from "./PokemonImage.svelte";
   import TypeBadge from "./TypeBadge.svelte";
   import Icon from "./Icon.svelte";
+  import {
+    decodeSets,
+    encodeSets,
+    initSet,
+    setHasContent,
+    type TeamSet,
+  } from "#lib/team-sets.js";
   import { styles } from "./TeamDock.styles";
 
   let { railCollapsed = false }: { railCollapsed?: boolean } = $props();
@@ -17,9 +24,55 @@
   );
   const visible = $derived(!onTeamBuilder && teamDock.members.length > 0);
 
-  const builderHref = $derived(
-    `${resolve("/team-builder")}?p=${teamDock.members.map((m) => m.name).join(",")}`,
-  );
+  /**
+   * Re-align the last saved Team Builder sets with the current tray roster so
+   * clicking "Build Team" carries movesets, abilities, natures, EVs, and items.
+   */
+  function savedBuilderSets(
+    names: string[],
+    pathname: string,
+  ): TeamSet[] | null {
+    // The saved query only matters once we leave the builder; reading the
+    // pathname keeps this derived in sync with afterNavigate's pageState write.
+    if (pathname === resolve("/team-builder")) return null;
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(`pageState:${resolve("/team-builder")}`);
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    let params: URLSearchParams;
+    try {
+      params = new URLSearchParams(raw);
+    } catch {
+      return null;
+    }
+    const savedP = (params.get("p") ?? "").split(",").filter(Boolean);
+    const rawSets = params.get("s");
+    if (savedP.length === 0 || !rawSets) return null;
+    let savedSets: TeamSet[];
+    try {
+      savedSets = decodeSets(rawSets);
+    } catch {
+      return null;
+    }
+    const aligned = names.map((name) => {
+      const idx = savedP.indexOf(name);
+      return idx >= 0 && savedSets[idx] ? savedSets[idx] : initSet();
+    });
+    return aligned.some(setHasContent) ? aligned : null;
+  }
+
+  const builderHref = $derived.by(() => {
+    const base = resolve("/team-builder");
+    const names = teamDock.members.map((m) => m.name);
+    if (names.length === 0) return base;
+    const params = new URLSearchParams({ p: names.join(",") });
+    const sets = savedBuilderSets(names, page.url.pathname);
+    if (sets) params.set("s", encodeSets(sets));
+    return `${base}?${params.toString()}`;
+  });
 
   const compareHref = $derived(
     teamDock.members.length >= 2

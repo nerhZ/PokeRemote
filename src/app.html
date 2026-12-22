@@ -116,7 +116,7 @@
           :where(input:not([type="checkbox"], [type="radio"])) {
             min-block-size: 2.75rem;
           }
-          :where([data-hit-expand]) {
+          :where([data-hit-expand], [data-compact]) {
             min-block-size: 0;
             min-inline-size: 0;
           }
@@ -127,6 +127,13 @@
         }
         input[data-custom-clear]::-webkit-search-cancel-button {
           appearance: none;
+        }
+        /* Manual tooltips are positioned with fixed left/top from the Tooltip
+           component; keep the positioning reset in the base layer so the
+           layered StyleX position/overflow rules win. */
+        [popover][data-popover="tooltip"] {
+          inset: auto;
+          margin: 0;
         }
       }
       :root {
@@ -303,13 +310,6 @@
         [data-hit-expand]::after {
           inset: -10px;
         }
-      }
-      [role="tab"][aria-selected="true"]::after {
-        content: "";
-        position: absolute;
-        inset: auto 0.5rem -1px;
-        border-bottom: 2px solid currentColor;
-        border-radius: 9999px;
       }
       body {
         font-family:
@@ -489,12 +489,6 @@
           transition-duration: 0.08s;
         }
       }
-      [popover][data-popover="tooltip"] {
-        inset: auto;
-        margin: 0;
-        overflow: visible;
-      }
-
       /* Branded native <select> (progressive enhancement via appearance: base-select) */
       select[data-branded],
       select[data-branded]::picker(select) {
@@ -702,6 +696,26 @@
         }
       }
     </style>
+    <noscript>
+      <style>
+        #app-loader {
+          display: none;
+        }
+        #noscript {
+          max-width: 32rem;
+          margin: 3rem auto;
+          padding: 1rem 1.25rem;
+          border: 1px solid rgba(22, 24, 29, 0.15);
+          border-radius: 0.75rem;
+          font:
+            500 0.9375rem/1.5 system-ui,
+            sans-serif;
+          text-align: center;
+          color: #16181d;
+          background: #fcfbf8;
+        }
+      </style>
+    </noscript>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

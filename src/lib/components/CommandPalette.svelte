@@ -538,102 +538,107 @@
   {...stylex.attrs(styles.dialog)}
 >
   {#if open}
-    <div {...stylex.attrs(styles.inputRow)}>
-      <span {...stylex.attrs(styles.searchIcon)}>
-        <Icon name="search" size="sm" />
-      </span>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        bind:this={inputEl}
-        bind:value={query}
-        onkeydown={onKeydown}
-        type="search"
-        autofocus
-        placeholder="Search Pokémon, moves, abilities, items, tools, or actions..."
-        aria-label="Search commands and dexes"
-        {...stylex.attrs(styles.input)}
-      />
-      <button
-        type="button"
-        onclick={close}
-        aria-label="Close palette"
-        {...stylex.attrs(styles.closeBtn)}
-      >
-        <Icon name="close" size="sm" />
-      </button>
-    </div>
-
-    <div bind:this={listEl} {...stylex.attrs(styles.list)} role="listbox">
-      {#if results.length === 0}
-        <div {...stylex.attrs(styles.empty)}>No matches for "{query}".</div>
-      {:else}
-        {#each results as entry, i (entry.id)}
-          {#if i === 0 || results[i - 1].group !== entry.group}
-            <div {...stylex.attrs(styles.groupLabel)}>{entry.group}</div>
-          {/if}
-          <button
-            type="button"
-            role="option"
-            data-palette-idx={i}
-            aria-selected={i === activeIndex}
-            onmouseenter={() => (activeIndex = i)}
-            onclick={(e) => {
-              if (e.shiftKey && entry.inspect) entry.inspect();
-              else entry.run();
-            }}
-            {...stylex.attrs(
-              styles.item,
-              i === activeIndex && styles.itemActive,
-            )}
-          >
-            {#if entry.pokemonId}
-              <PokemonImage
-                src={spriteUrl(entry.pokemonId)}
-                id={entry.pokemonId}
-                alt=""
-                fetchpriority="low"
-                sx={styles.itemSprite}
-              />
-            {:else if entry.icon}
-              <span {...stylex.attrs(styles.itemIconBox)}>
-                <Icon name={entry.icon} size="xs" />
-              </span>
-            {/if}
-            <span {...stylex.attrs(styles.itemTitle)}>{entry.label}</span>
-            {#if entry.meta}
-              <span {...stylex.attrs(styles.itemMeta)}>{entry.meta}</span>
-            {/if}
-          </button>
-        {/each}
-      {/if}
-    </div>
-
-    {#if statusMsg}
-      <div
-        role="status"
-        aria-live="polite"
-        {...stylex.attrs(styles.statusBanner, statusErr && styles.statusError)}
-      >
-        {statusMsg}
+    <div {...stylex.attrs(styles.shell)}>
+      <div {...stylex.attrs(styles.inputRow)}>
+        <span {...stylex.attrs(styles.searchIcon)}>
+          <Icon name="search" size="sm" />
+        </span>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          bind:this={inputEl}
+          bind:value={query}
+          onkeydown={onKeydown}
+          type="search"
+          autofocus
+          placeholder="Search Pokémon, moves, abilities, items, tools, or actions..."
+          aria-label="Search commands and dexes"
+          {...stylex.attrs(styles.input)}
+        />
+        <button
+          type="button"
+          onclick={close}
+          aria-label="Close palette"
+          {...stylex.attrs(styles.closeBtn)}
+        >
+          <Icon name="close" size="sm" />
+        </button>
       </div>
-    {/if}
 
-    <div {...stylex.attrs(styles.footer)}>
-      <span>
-        <kbd {...stylex.attrs(shared.kbd)}>↑↓</kbd> navigate ·
-        <kbd {...stylex.attrs(shared.kbd)}>↵</kbd> open ·
-        <kbd {...stylex.attrs(shared.kbd)}>⇧↵</kbd> inspect ·
-        <kbd {...stylex.attrs(shared.kbd)}>Esc</kbd> close
-      </span>
-      <span>Try "a vs b" · types · moves · backup</span>
+      <div bind:this={listEl} {...stylex.attrs(styles.list)} role="listbox">
+        {#if results.length === 0}
+          <div {...stylex.attrs(styles.empty)}>No matches for "{query}".</div>
+        {:else}
+          {#each results as entry, i (entry.id)}
+            {#if i === 0 || results[i - 1].group !== entry.group}
+              <div {...stylex.attrs(styles.groupLabel)}>{entry.group}</div>
+            {/if}
+            <button
+              type="button"
+              role="option"
+              data-palette-idx={i}
+              aria-selected={i === activeIndex}
+              onmouseenter={() => (activeIndex = i)}
+              onclick={(e) => {
+                if (e.shiftKey && entry.inspect) entry.inspect();
+                else entry.run();
+              }}
+              {...stylex.attrs(
+                styles.item,
+                i === activeIndex && styles.itemActive,
+              )}
+            >
+              {#if entry.pokemonId}
+                <PokemonImage
+                  src={spriteUrl(entry.pokemonId)}
+                  id={entry.pokemonId}
+                  alt=""
+                  fetchpriority="low"
+                  sx={styles.itemSprite}
+                />
+              {:else if entry.icon}
+                <span {...stylex.attrs(styles.itemIconBox)}>
+                  <Icon name={entry.icon} size="xs" />
+                </span>
+              {/if}
+              <span {...stylex.attrs(styles.itemTitle)}>{entry.label}</span>
+              {#if entry.meta}
+                <span {...stylex.attrs(styles.itemMeta)}>{entry.meta}</span>
+              {/if}
+            </button>
+          {/each}
+        {/if}
+      </div>
+
+      {#if statusMsg}
+        <div
+          role="status"
+          aria-live="polite"
+          {...stylex.attrs(
+            styles.statusBanner,
+            statusErr && styles.statusError,
+          )}
+        >
+          {statusMsg}
+        </div>
+      {/if}
+
+      <div {...stylex.attrs(styles.footer)}>
+        <span>
+          <kbd {...stylex.attrs(shared.kbd)}>↑↓</kbd> navigate ·
+          <kbd {...stylex.attrs(shared.kbd)}>↵</kbd> open ·
+          <kbd {...stylex.attrs(shared.kbd)}>⇧↵</kbd> inspect ·
+          <kbd {...stylex.attrs(shared.kbd)}>Esc</kbd> close
+        </span>
+        <span>Try "a vs b" · types · moves · backup</span>
+      </div>
+
+      <input
+        bind:this={fileInput}
+        type="file"
+        accept="application/json,.json"
+        onchange={handleImportFile}
+        {...stylex.attrs(styles.hiddenFile)}
+      />
     </div>
-
-    <input
-      bind:this={fileInput}
-      type="file"
-      accept="application/json,.json"
-      onchange={handleImportFile}
-      {...stylex.attrs(styles.hiddenFile)}
-    />
   {/if}
 </dialog>

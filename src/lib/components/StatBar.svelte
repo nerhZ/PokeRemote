@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as stylex from "@stylexjs/stylex";
+  import { typeTextForColor } from "#lib/pokemon-types.js";
   import { dynamic } from "../styles/dynamic.stylex";
   import {
     bars,
@@ -25,11 +26,12 @@
   } = $props();
 
   const solid = $derived(size === "sm");
+  const valueColor = $derived(typeTextForColor(color));
 </script>
 
 <div {...stylex.attrs(styles.row, rows[size])}>
   <span {...stylex.attrs(styles.label, labels[size])}>{label}</span>
-  <span {...stylex.attrs(styles.value, values[size], dynamic.color(color))}
+  <span {...stylex.attrs(styles.value, values[size], dynamic.color(valueColor))}
     >{value}</span
   >
   <meter

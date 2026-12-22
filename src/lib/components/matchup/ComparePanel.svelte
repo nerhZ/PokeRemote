@@ -8,6 +8,7 @@
     formatId,
     multiplierLabel,
     typeColor,
+    typeTextForColor,
     statTotal,
     type PokemonDetail,
   } from "#lib/pokemon-types.js";
@@ -112,7 +113,11 @@
   </div>
 {/if}
 
-{#if !pokemonA && !pokemonB}
+{#if !pokemonA && !pokemonB && (loadingA || loadingB)}
+  <div {...stylex.attrs(shared.panel, styles.loadingPanel)}>
+    <Pokeball spinning sx={styles.pokeballLg} />
+  </div>
+{:else if !pokemonA && !pokemonB}
   <div {...stylex.attrs(shared.panel, styles.emptyPrompt)}>
     <div {...stylex.attrs(styles.emptyArt)} aria-hidden="true">
       <Pokeball sx={styles.emptyPokeball} />
@@ -203,7 +208,11 @@
         </div>
       {:else}
         <div {...stylex.attrs(shared.panel, styles.emptySlot)}>
-          Select Pokémon {idx === 0 ? "A" : "B"}
+          {#if (idx === 0 && loadingA) || (idx === 1 && loadingB)}
+            <Pokeball spinning sx={styles.pokeball} />
+          {:else}
+            Select Pokémon {idx === 0 ? "A" : "B"}
+          {/if}
         </div>
       {/if}
     {/each}
@@ -244,8 +253,11 @@
             <span {...stylex.attrs(styles.diffLabel)}
               >{STAT_LABELS[statA.name]}</span
             >
-            <span {...stylex.attrs(styles.diffValueLeft, dynamic.color(colorA))}
-              >{statA.base_stat}</span
+            <span
+              {...stylex.attrs(
+                styles.diffValueLeft,
+                dynamic.color(typeTextForColor(colorA)),
+              )}>{statA.base_stat}</span
             >
             <div {...stylex.attrs(styles.diffTrack)}>
               <div
@@ -264,8 +276,10 @@
               ></div>
             </div>
             <span
-              {...stylex.attrs(styles.diffValueRight, dynamic.color(colorB))}
-              >{statB.base_stat}</span
+              {...stylex.attrs(
+                styles.diffValueRight,
+                dynamic.color(typeTextForColor(colorB)),
+              )}>{statB.base_stat}</span
             >
             <span
               {...stylex.attrs(

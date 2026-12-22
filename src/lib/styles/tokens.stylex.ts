@@ -35,6 +35,16 @@ export const tokens = stylex.defineVars({
   pokemonYellow: "#f59e0b",
   pokemonGold: "#ca8a04",
   pokemonGreen: "#22c55e",
+  // Semantic text/status colors that stay legible on both themes.
+  matchupStrong: "#4ade80",
+  matchupWeak: "#ff6b6b",
+  matchupImmune: "#f7d02c",
+  classPhysical: "#fb923c",
+  classSpecial: "#38bdf8",
+  statMid: "#84cc16",
+  rankGold: "#f59e0b",
+  rankSilver: "#cbd5e1",
+  rankBronze: "#d97706",
   bgNavy: "#0e0f12",
   cardNavy: "#15171c",
 

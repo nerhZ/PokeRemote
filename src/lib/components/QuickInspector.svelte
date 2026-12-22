@@ -9,6 +9,7 @@
     statTotal,
     typeColor,
     type EvolutionStage,
+    typeTextForColor,
     type PokemonDetail,
   } from "#lib/pokemon-types.js";
   import { quickInspector } from "#lib/inspector.svelte.js";
@@ -33,25 +34,48 @@
 
   let detail = $state<PokemonDetail | null>(null);
   let loading = $state(false);
+  let loadError = $state(false);
+  let retryToken = $state(0);
   let isShiny = $state(false);
   let dialogEl = $state<HTMLDialogElement | null>(null);
   let reqId = 0;
+  let cryAudio: HTMLAudioElement | null = null;
+
+  function stopCry() {
+    if (!cryAudio) return;
+    cryAudio.pause();
+    cryAudio.onended = null;
+    cryAudio.onerror = null;
+    cryAudio = null;
+  }
 
   $effect(() => {
     const target = name;
+    // Reading the retry token lets the error Retry action re-run this load.
+    void retryToken;
+    // Switching target or closing the drawer must not leave the old cry
+    // playing, and must not show stale detail while a new fetch is pending.
+    stopCry();
+    loadError = false;
     if (!target) {
+      reqId++;
       detail = null;
+      loading = false;
       return;
     }
     isShiny = false;
     loading = true;
+    detail = null;
     const id = ++reqId;
     getPokemonDetail(target)
       .then((d) => {
         if (id === reqId) detail = d;
       })
       .catch(() => {
-        if (id === reqId) detail = null;
+        if (id === reqId) {
+          detail = null;
+          loadError = true;
+        }
       })
       .finally(() => {
         if (id === reqId) loading = false;
@@ -73,11 +97,20 @@
     return polyfillDialogLightDismiss(dialogEl);
   });
 
+  $effect(() => () => stopCry());
+
   function playCry() {
     if (!detail?.cries) return;
+    stopCry();
     const a = new Audio(detail.cries);
     a.volume = 0.4;
-    a.play().catch(() => {});
+    cryAudio = a;
+    a.onended = () => {
+      if (cryAudio === a) cryAudio = null;
+    };
+    a.play().catch(() => {
+      if (cryAudio === a) cryAudio = null;
+    });
   }
 
   function flattenEvo(root: EvolutionStage): EvolutionStage[] {
@@ -113,6 +146,7 @@
       "",
   );
   let inDock = $derived(detail ? teamDock.has(detail.id) : false);
+  let trayFull = $derived(!!detail && !inDock && teamDock.members.length >= 6);
 </script>
 
 <dialog
@@ -130,8 +164,15 @@
       <div {...stylex.attrs(styles.header)}>
         <div {...stylex.attrs(styles.headerLeft)}>
           {#if detail}
-            <span {...stylex.attrs(styles.idTag, dynamic.color(primaryColor))}
-              >{formatId(detail.species_id)}</span
+            <span
+              {...stylex.attrs(
+                styles.idTag,
+                dynamic.color(
+                  primaryColor.startsWith("#")
+                    ? typeTextForColor(primaryColor)
+                    : primaryColor,
+                ),
+              )}>{formatId(detail.species_id)}</span
             >
           {/if}
           <h1 id="quick-inspector-title" {...stylex.attrs(styles.title)}>
@@ -152,8 +193,27 @@
 
       <div {...stylex.attrs(styles.body)}>
         {#if loading && !detail}
-          <div {...stylex.attrs(styles.loadingWrap)}>
+          <div
+            role="status"
+            aria-live="polite"
+            {...stylex.attrs(styles.loadingWrap)}
+          >
             <Pokeball spinning />
+            <span>Loading {formatName(name)}...</span>
+          </div>
+        {:else if loadError}
+          <div role="alert" {...stylex.attrs(styles.loadingWrap)}>
+            <span>
+              Couldn't load {formatName(name)}. Check your connection and try
+              again.
+            </span>
+            <button
+              type="button"
+              onclick={() => (retryToken += 1)}
+              {...stylex.attrs(styles.retryBtn)}
+            >
+              Try again
+            </button>
           </div>
         {:else if detail}
           <div
@@ -200,6 +260,8 @@
               {/if}
               <button
                 type="button"
+                disabled={trayFull}
+                title={trayFull ? "Team tray is full (6/6)" : undefined}
                 onclick={() =>
                   detail &&
                   teamDock.toggle({
@@ -210,10 +272,17 @@
                 {...stylex.attrs(
                   styles.miniBtn,
                   inDock && styles.miniBtnActive,
+                  trayFull && styles.miniBtnDisabled,
                 )}
               >
                 <Icon name={inDock ? "check" : "plus"} size="xs" />
-                <span>{inDock ? "In Team Tray" : "Add to Team"}</span>
+                <span
+                  >{inDock
+                    ? "In Team Tray"
+                    : trayFull
+                      ? "Tray full (6/6)"
+                      : "Add to Team"}</span
+                >
               </button>
             </div>
           </div>

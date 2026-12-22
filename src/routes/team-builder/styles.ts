@@ -54,6 +54,19 @@ export const styles = stylex.create({
     display: "flex",
     justifyContent: "center",
   },
+  teamLoading: {
+    marginBottom: "1rem",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "0.5rem",
+    fontSize: "0.8125rem",
+    fontWeight: 600,
+    color: tokens.label,
+  },
+  teamError: {
+    marginBottom: "1rem",
+  },
   pokeballSm: {
     height: "1.5rem",
     width: "1.5rem",
@@ -216,6 +229,10 @@ export const styles = stylex.create({
     "@media (min-width: 48rem)": {
       padding: "0.75rem",
     },
+    ":disabled": {
+      cursor: "not-allowed",
+      opacity: 0.78,
+    },
   },
   slotImage: {
     marginInline: "auto",
@@ -336,6 +353,10 @@ export const styles = stylex.create({
     ":hover": {
       backgroundColor: `color-mix(in srgb, ${tokens.pokemonRed} 40%, transparent)`,
     },
+    ":disabled": {
+      cursor: "not-allowed",
+      opacity: 0.4,
+    },
     ":active": {
       scale: motion.pressScale,
     },
@@ -404,6 +425,13 @@ export const styles = stylex.create({
     display: "flex",
     justifyContent: "center",
     paddingBlock: "2rem",
+  },
+  editErrorBox: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: "0.5rem",
+    paddingBlock: "0.5rem",
   },
   editorGrid: {
     display: "grid",
@@ -653,10 +681,17 @@ export const styles = stylex.create({
     color: tokens.tx40,
     textTransform: "uppercase",
   },
+  savedSection: {
+    marginTop: "0.75rem",
+    paddingTop: "0.75rem",
+    borderTopWidth: 1,
+    borderTopStyle: "solid",
+    borderTopColor: tokens.bd6,
+  },
   savedList: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "0.25rem",
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 15rem), 1fr))",
+    gap: "0.35rem",
   },
   heatTooltip: {
     width: "15rem",
@@ -808,6 +843,10 @@ export const styles = stylex.create({
     ":hover": {
       color: tokens.accentText,
     },
+    ":disabled": {
+      opacity: 0.5,
+      cursor: "not-allowed",
+    },
   },
   savedSprites: {
     display: "flex",
@@ -838,6 +877,10 @@ export const styles = stylex.create({
     ":hover": {
       backgroundColor: `color-mix(in srgb, ${tokens.pokemonRed} 20%, transparent)`,
       color: tokens.pokemonRed,
+    },
+    ":disabled": {
+      opacity: 0.5,
+      cursor: "not-allowed",
     },
   },
   insightsGrid: {
@@ -892,11 +935,11 @@ export const styles = stylex.create({
     marginBottom: "0.75rem",
   },
   splitPhysical: {
-    backgroundColor: "#f97316",
+    backgroundColor: tokens.classPhysical,
     height: "100%",
   },
   splitSpecial: {
-    backgroundColor: "#38bdf8",
+    backgroundColor: tokens.classSpecial,
     height: "100%",
   },
   splitStatus: {

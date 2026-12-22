@@ -66,6 +66,32 @@
     const v = parseInt(raw, 10);
     return Number.isNaN(v) ? fallback : clamp(v, 0, 31);
   }
+
+  function handleIvInput(e: Event) {
+    const el = e.currentTarget as HTMLInputElement;
+    const raw = el.value;
+    const next = clampIv(raw, iv ?? 0);
+    onIvInput?.(next);
+    // Rewrite clamped text immediately so the field cannot display 99 while
+    // the state (and calculations) are clamped to 31.
+    if (raw !== "" && raw !== String(next)) el.value = String(next);
+  }
+
+  function handleEvInput(e: Event, key: keyof EvSpread) {
+    const el = e.currentTarget as HTMLInputElement;
+    const raw = el.value;
+    if (raw.trim() === "") {
+      oninput(key, 0);
+      return;
+    }
+    const parsed = parseInt(raw, 10);
+    const requested = Number.isFinite(parsed) ? parsed : 0;
+    const clamped = clamp(requested, 0, 252);
+    const otherTotal = evTotal(evs) - (evs[key] || 0);
+    const final = Math.max(0, Math.min(clamped, 510 - otherTotal));
+    oninput(key, requested);
+    if (raw !== String(final)) el.value = String(final);
+  }
 </script>
 
 <div {...stylex.attrs(styles.root)}>
@@ -79,9 +105,12 @@
           min="0"
           max="31"
           value={iv}
-          oninput={(e) =>
-            onIvInput?.(clampIv((e.target as HTMLInputElement).value, iv))}
+          oninput={handleIvInput}
           onchange={onIvChange}
+          onblur={(e) => {
+            const el = e.currentTarget as HTMLInputElement;
+            el.value = String(iv ?? 0);
+          }}
           aria-label={`${label} IV`}
           {...stylex.attrs(styles.ivInput)}
         />
@@ -123,11 +152,11 @@
           min="0"
           max="252"
           value={evs[stat.key] || 0}
-          oninput={(e) =>
-            oninput(
-              stat.key,
-              parseInt((e.target as HTMLInputElement).value) || 0,
-            )}
+          oninput={(e) => handleEvInput(e, stat.key)}
+          onblur={(e) => {
+            const el = e.currentTarget as HTMLInputElement;
+            el.value = String(evs[stat.key] || 0);
+          }}
           aria-label={`${label} ${stat.label} EVs`}
           {...stylex.attrs(styles.statInput)}
         />

@@ -20,6 +20,7 @@
     nowrap = false,
     position = "top",
     hostSx,
+    focusable = true,
   }: {
     popup: Snippet;
     trigger: Snippet;
@@ -27,6 +28,8 @@
     nowrap?: boolean;
     position?: "top" | "bottom";
     hostSx?: HostSx;
+    /** Set false for dense controls where focus should not open the tooltip. */
+    focusable?: boolean;
   } = $props();
 
   let host: HTMLElement | undefined = $state();
@@ -74,13 +77,21 @@
       side = "bottom";
     }
     const top = side === "bottom" ? rect.bottom + 10 : rect.top - 10;
-    const maxTop =
-      side === "bottom"
-        ? window.innerHeight - minTop - popupHeight
-        : window.innerHeight - minTop;
+    let clampedTop: number;
+    if (side === "top") {
+      // The translateY(-100%) places the popup's bottom edge at `top`, so
+      // keep the whole popup inside the viewport; if neither side has room,
+      // it overlaps the trigger rather than clipping above the screen.
+      const minBottom = minTop + popupHeight;
+      const maxBottom = window.innerHeight - minTop;
+      clampedTop = Math.min(Math.max(top, minBottom), maxBottom);
+    } else {
+      const maxTop = window.innerHeight - minTop - popupHeight;
+      clampedTop = Math.max(minTop, Math.min(top, maxTop));
+    }
     popupPos = {
       left: pos.left,
-      top: Math.max(minTop, Math.min(top, maxTop)),
+      top: clampedTop,
     };
     popupTranslate = pos.translateX;
     popupSide = side;
@@ -137,6 +148,7 @@
       scheduleLeave();
     }
     function onFocusIn() {
+      if (!focusable) return;
       focused = true;
       claimVisible();
       place();
@@ -145,7 +157,10 @@
       focused = false;
       dropClaimIfHidden();
     }
-    function onClick() {
+    function onClick(e: MouseEvent) {
+      // Clicks inside the popup (badges/links/text selection) must not toggle
+      // the trigger's pin state or bubble to an enclosing anchor.
+      if (popupEl?.contains(e.target as Node)) return;
       if (pinned) {
         // Toggle off, but stay open under the cursor via hover/focus.
         pinned = false;
@@ -205,10 +220,15 @@
     void tooltipWidth;
     void popupHeight;
     place();
-    window.addEventListener("scroll", place, { passive: true });
+    // Capture-phase scroll catches inner scroll containers (Type Chart etc.)
+    // as well as the window; scroll events do not bubble.
+    document.addEventListener("scroll", place, {
+      capture: true,
+      passive: true,
+    });
     window.addEventListener("resize", place, { passive: true });
     return () => {
-      window.removeEventListener("scroll", place);
+      document.removeEventListener("scroll", place, { capture: true });
       window.removeEventListener("resize", place);
     };
   });
@@ -218,6 +238,22 @@
     if (!host || !visible) return;
     return onDismiss(host, release);
   });
+
+  function onPopupClick(e: MouseEvent) {
+    const target = e.target as Element | null;
+    if (
+      target?.closest(
+        "a, button, input, select, textarea, summary, [role='button']",
+      )
+    ) {
+      // Interactive controls inside the popup keep their normal click
+      // handling (including SvelteKit link interception); the host click
+      // handler ignores popup targets so pin state is unaffected.
+      return;
+    }
+    e.stopPropagation();
+    e.preventDefault();
+  }
 </script>
 
 <div bind:this={host} {...stylex.attrs(styles.host, hostSx)}>
@@ -231,6 +267,7 @@
       bind:clientHeight={popupHeight}
       onpointerenter={cancelLeave}
       onpointerleave={scheduleLeave}
+      onclick={onPopupClick}
       role="tooltip"
       {...stylex.attrs(
         styles.popup,

@@ -3,6 +3,7 @@
     type PokemonDetail,
     formatName,
     STAT_LABELS,
+    typeTextForColor,
   } from "#lib/pokemon-types.js";
   import * as stylex from "@stylexjs/stylex";
   import { dynamic } from "../styles/dynamic.stylex";
@@ -88,17 +89,19 @@
   <polygon
     points={polygon}
     fill="{color}30"
-    stroke={color}
+    stroke="currentColor"
     stroke-width="2"
     stroke-linejoin="round"
+    {...stylex.attrs(dynamic.color(typeTextForColor(color)))}
   />
   {#if overlay}
     <polygon
       points={overlayPolygon}
       fill="{overlayColor}20"
-      stroke={overlayColor}
+      stroke="currentColor"
       stroke-width="2"
       stroke-dasharray="4 2"
+      {...stylex.attrs(dynamic.color(typeTextForColor(overlayColor)))}
     />
   {/if}
   {#each pokemon.stats as stat, i}
@@ -118,10 +121,10 @@
 </svg>
 {#if overlay}
   <div {...stylex.attrs(styles.legend)}>
-    <span {...stylex.attrs(dynamic.color(color))}
+    <span {...stylex.attrs(dynamic.color(typeTextForColor(color)))}
       >● {formatName(pokemon.name)}</span
     >
-    <span {...stylex.attrs(dynamic.color(overlayColor))}
+    <span {...stylex.attrs(dynamic.color(typeTextForColor(overlayColor)))}
       >○ {formatName(overlay.name)}</span
     >
   </div>

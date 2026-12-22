@@ -11,3 +11,7 @@
     goto(`${resolve("/reference")}?${params.toString()}`, { replace: true });
   });
 </script>
+
+<svelte:head>
+  <title>Redirecting - PokéRemote</title>
+</svelte:head>
