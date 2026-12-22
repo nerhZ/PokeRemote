@@ -443,7 +443,7 @@ async function fetchMoveDetailsWithRetry(
 const MOVE_CACHE_KEY = "pokeremote:move-cache";
 const MOVE_CACHE_VERSION = 4;
 const ABILITY_CACHE_KEY = "pokeremote:ability-cache";
-const ABILITY_CACHE_VERSION = 3;
+const ABILITY_CACHE_VERSION = 4;
 
 let _moveCache: Record<string, MoveDetail> | null = null;
 let _abilityCache: Record<string, CachedAbility> | null = null;
@@ -457,7 +457,12 @@ interface CachedAbility {
 function isValidCachedAbility(
   entry: CachedAbility | undefined,
 ): entry is CachedAbility {
-  return !!entry && entry.description != null;
+  return (
+    !!entry &&
+    (entry.description != null ||
+      entry.generation != null ||
+      entry.pokemon_count > 0)
+  );
 }
 
 function moveCache(): Record<string, MoveDetail> {
@@ -508,7 +513,9 @@ async function fetchAbilityData(
       generation: ad.generation?.name ?? null,
       pokemon_count: ad.pokemon?.length ?? 0,
     };
-    if (entry.description != null) cache[name] = entry;
+    // A fetched ability with no description (some PokeAPI event/conquest
+    // abilities) is still a valid entry; only network failures are uncached.
+    cache[name] = entry;
     return entry;
   } catch {
     return null;
@@ -1412,31 +1419,45 @@ export async function getPokemonMetadata(name: string): Promise<{
   moves: MoveDetail[];
   abilities: AbilitySummary[];
 }> {
-  let data: any;
   try {
-    data = await fetchPokemonResource(name);
+    const data = await fetchPokemonResource(name);
+    const ownMoves = Array.isArray(data.moves) ? data.moves : [];
+    // Some forms (e.g. Gigantamax) expose no moves on their own /pokemon
+    // resource; fall back to the base species resource like the detail page.
+    let movesSource = ownMoves;
+    if (
+      ownMoves.length === 0 &&
+      data.species?.name &&
+      data.species.name !== data.name
+    ) {
+      try {
+        const base = await fetchPokemonResource(data.species.name);
+        if (Array.isArray(base.moves) && base.moves.length > 0) {
+          movesSource = base.moves;
+        }
+      } catch {}
+    }
+    const moveNames: string[] = Array.from(
+      new Set(movesSource.map((m: any) => m.move.name)),
+    );
+    const moves = (await fetchMoveDetailsWithRetry(moveNames)).filter(
+      (m): m is MoveDetail => m !== null,
+    );
+
+    const abilities = await Promise.all(
+      (data.abilities ?? []).map(async (a: any): Promise<AbilitySummary> => ({
+        name: a.ability.name,
+        description:
+          (await fetchAbilityData(a.ability.name, a.ability.url))
+            ?.description ?? null,
+      })),
+    );
+    persistAbilityCache();
+
+    return { moves, abilities };
   } catch {
     return { moves: [], abilities: [] };
   }
-
-  const moveNames: string[] = Array.from(
-    new Set(data.moves.map((m: any) => m.move.name)),
-  );
-  const moves = (await fetchMoveDetailsWithRetry(moveNames)).filter(
-    (m): m is MoveDetail => m !== null,
-  );
-
-  const abilities = await Promise.all(
-    data.abilities.map(async (a: any): Promise<AbilitySummary> => ({
-      name: a.ability.name,
-      description:
-        (await fetchAbilityData(a.ability.name, a.ability.url))?.description ??
-        null,
-    })),
-  );
-  persistAbilityCache();
-
-  return { moves, abilities };
 }
 
 // ── Abilities dex ────────────────────────────────────────────────────────────
@@ -1449,19 +1470,18 @@ export interface AbilityEntry {
 }
 
 const ABILITIES_CACHE_KEY = "pokeremote:abilities";
-const ABILITIES_CACHE_VERSION = 4;
+const ABILITIES_CACHE_VERSION = 5;
 
 function isValidAbilityEntry(entry: AbilityEntry): boolean {
   return (
-    entry.effect != null &&
-    !(entry.generation == null && entry.pokemon_count === 0)
+    entry.effect != null || entry.generation != null || entry.pokemon_count > 0
   );
 }
 
 async function fetchAbilityEntry(name: string): Promise<AbilityEntry | null> {
   try {
     const data = await fetchAbilityData(name, `${API_BASE}/ability/${name}`);
-    if (!data || data.description == null) return null;
+    if (!data) return null;
     return {
       name,
       generation: data.generation,
